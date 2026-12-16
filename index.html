@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#4b9ed8" />
+    <meta
+      name="description"
+      content="方块扭蛋机：装满八款像素方块的 H5 扭蛋抽奖游戏，支持自由配置奖项、转动旋钮、滚出幸运方块并自动打开纸条。"
+    />
+    <title>方块扭蛋机 · BLOCK GACHA</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%2364b443' d='M2 1h12v4H2z'/%3E%3Cpath fill='%237a4b2d' d='M2 5h12v10H2z'/%3E%3Cpath fill='%23508f31' d='M3 4h2v2H3zM8 3h3v2H8zM12 4h1v2h-1z'/%3E%3Cpath fill='%2398663f' d='M4 8h3v2H4zM9 11h3v2H9z'/%3E%3Cpath fill='%23623b25' d='M10 7h2v2h-2zM3 12h2v2H3z'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="css/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#mainHero">跳到扭蛋机</a>
+
+    <!-- 像素世界背景 -->
+    <div class="world" aria-hidden="true">
+      <div class="world__sky"></div>
+      <div class="world__sun"></div>
+      <div class="world__sky-glow"></div>
+
+      <div class="cloud cloud--1"></div>
+      <div class="cloud cloud--2"></div>
+      <div class="cloud cloud--3"></div>
+      <div class="cloud cloud--4"></div>
+      <div class="cloud cloud--5"></div>
+
+      <div class="mount mount--far"></div>
+      <div class="mount mount--mid"></div>
+      <div class="world__haze"></div>
+      <div class="world__terrain">
+        <div class="terrain__grass"></div>
+        <div class="terrain__dirt"></div>
+      </div>
+
+      <div class="float-cube float-cube--1" data-float="grass"></div>
+      <div class="float-cube float-cube--2" data-float="diamond"></div>
+      <div class="float-cube float-cube--3" data-float="gold"></div>
+    </div>
+
+    <div class="page">
+      <header class="topbar">
+        <div class="brand" aria-label="BLOCK ARCADE 方块游乐场">
+          <div class="brand__cube" id="brandCube" aria-hidden="true"></div>
+          <div class="brand__text">
+            <strong>BLOCK ARCADE</strong>
+            <span>方块游乐场 · 第 01 号机</span>
+          </div>
+        </div>
+
+        <div class="topbar__actions">
+          <button
+            class="top-btn top-btn--sound"
+            id="soundBtn"
+            type="button"
+            aria-label="关闭音效"
+            aria-pressed="true"
+            title="开关音效"
+          >
+            <span class="top-btn__icon" aria-hidden="true">
+              <svg class="icon icon--sound-on" viewBox="0 0 20 20" shape-rendering="crispEdges">
+                <path d="M2 7h3v6H2zM5 5h2v10H5zM7 3h2v14H7zM10 7h2v6h-2zM12 5h2v10h-2zM15 8h2v4h-2z" fill="currentColor" />
+              </svg>
+              <svg class="icon icon--sound-off" viewBox="0 0 20 20" shape-rendering="crispEdges">
+                <path d="M2 7h3v6H2zM5 5h2v10H5zM7 3h2v14H7zM11 7h2v2h-2zM13 9h2v2h-2zM11 11h2v2h-2zM15 5h2v2h-2zM17 7h1v2h-1zM15 13h2v2h-2zM17 11h1v2h-1z" fill="currentColor" />
+              </svg>
+            </span>
+            <span class="sound-label">音效 <b id="soundState">开</b></span>
+          </button>
+
+          <button class="top-btn top-btn--settings" id="settingsBtn" type="button" aria-haspopup="dialog">
+            <span class="top-btn__icon" aria-hidden="true">
+              <svg class="icon icon--gear" viewBox="0 0 20 20" shape-rendering="crispEdges">
+                <path
+                  d="M8 1h4v2h2V1h3v3h-2v2h2v2h2v4h-2v2h2v3h-3v-2h-2v2H8v-2H6v2H3v-3h2v-2H3V8h2V6H3V3h3v2h2V1zm0 6v6h4V7H8zm2 2h2v2h-2z"
+                  fill="currentColor"
+                />
+              </svg>
+            </span>
+            <span class="settings-label">奖品设置</span>
+            <span class="count-badge">8</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="hero" id="mainHero">
+        <section class="hero-copy" aria-labelledby="pageTitle">
+          <div class="eyebrow">
+            <span class="eyebrow__dot"></span>
+            <span>今日营业中</span>
+            <span class="eyebrow__sep">·</span>
+            <span>100% 有奖</span>
+          </div>
+
+          <h1 class="hero-title" id="pageTitle">
+            <span class="hero-title__kicker">今天，会挖到哪一块？</span>
+            <span class="hero-title__main">
+              <span class="hero-title__line">方块</span>
+              <span class="hero-title__line hero-title__line--accent">扭蛋机</span>
+            </span>
+          </h1>
+
+          <p class="hero-lead">
+            八款经典像素方块藏在玻璃舱里。转动旋钮，等你的幸运方块滚出来——打开它，纸条上写着你今天的奖励。
+          </p>
+
+          <div class="hero-tags" aria-label="玩法特色">
+            <span class="tag">
+              <i class="tag__icon tag__icon--cube" aria-hidden="true"></i>
+              8 款方块
+            </span>
+            <span class="tag">
+              <i class="tag__icon tag__icon--sound" aria-hidden="true"></i>
+              手感音效
+            </span>
+            <span class="tag">
+              <i class="tag__icon tag__icon--gear" aria-hidden="true"></i>
+              自由设奖
+            </span>
+          </div>
+        </section>
+
+        <!-- 扭蛋机舞台 -->
+        <section class="stage" id="stage" aria-label="方块扭蛋机">
+          <div class="stage__halo" aria-hidden="true"></div>
+          <div class="machine-viewport" id="machineViewport">
+            <div class="machine-scaler" id="machineScaler">
+              <div class="machine" id="machine">
+                <!-- 顶部灯牌 -->
+                <div class="topper">
+                  <div class="marquee">
+                    <div class="bulbs bulbs--top" aria-hidden="true">
+                      <i class="bulb"></i><i class="bulb"></i><i class="bulb"></i><i class="bulb"></i><i class="bulb"></i><i class="bulb"></i><i class="bulb"></i><i class="bulb"></i><i class="bulb"></i>
+                    </div>
+                    <div class="marquee__tag">LUCKY BLOCK</div>
+                    <div class="marquee__title">方块扭蛋机</div>
+                    <div class="marquee__sub">ARCADE · NO.01</div>
+                    <div class="bulbs bulbs--bottom" aria-hidden="true">
+                      <i class="bulb"></i><i class="bulb"></i><i class="bulb"></i><i class="bulb"></i><i class="bulb"></i><i class="bulb"></i><i class="bulb"></i><i class="bulb"></i><i class="bulb"></i>
+                    </div>
+                  </div>
+                  <div class="topper__neck" aria-hidden="true"></div>
+                </div>
+
+                <!-- 玻璃舱 -->
+                <div class="chamber">
+                  <div class="chamber__glass">
+                    <div class="glass__grid" aria-hidden="true"></div>
+                    <div class="glass__glow" aria-hidden="true"></div>
+                    <div class="prize-field" id="prizeField" aria-label="奖品方块舱"></div>
+                    <div class="glass__shelf" aria-hidden="true"></div>
+                    <div class="glass__shine glass__shine--1" aria-hidden="true"></div>
+                    <div class="glass__shine glass__shine--2" aria-hidden="true"></div>
+                    <div class="glass__shine glass__shine--3" aria-hidden="true"></div>
+                    <span class="glass__spark glass__spark--1" aria-hidden="true"></span>
+                    <span class="glass__spark glass__spark--2" aria-hidden="true"></span>
+                    <span class="glass__spark glass__spark--3" aria-hidden="true"></span>
+                    <span class="glass__spark glass__spark--4" aria-hidden="true"></span>
+                  </div>
+                  <span class="bolt bolt--tl" aria-hidden="true"></span>
+                  <span class="bolt bolt--tr" aria-hidden="true"></span>
+                  <span class="bolt bolt--bl" aria-hidden="true"></span>
+                  <span class="bolt bolt--br" aria-hidden="true"></span>
+                  <div class="chance-tag">100% 有奖</div>
+                </div>
+
+                <!-- 红色机柜 -->
+                <div class="cabinet">
+                  <div class="cabinet__topbar">
+                    <span class="rivet" aria-hidden="true"></span>
+                    <span class="cabinet__topbar-text">REDSTONE ARCADE · 8 PRIZES</span>
+                    <span class="rivet" aria-hidden="true"></span>
+                  </div>
+
+                  <div class="controls">
+                    <div class="status-box" aria-label="机器状态">
+                      <span class="status-box__label">STATUS</span>
+                      <div class="lcd">
+                        <strong id="lcdMain">READY</strong>
+                        <span id="lcdSub">已抽 0 次</span>
+                      </div>
+                      <div class="status-lights" aria-hidden="true">
+                        <i class="is-on"></i><i></i><i></i>
+                      </div>
+                    </div>
+
+                    <button class="knob-zone" id="knobBtn" type="button" aria-label="转动旋钮，开始抽奖">
+                      <span class="knob-cta" aria-hidden="true">
+                        <span class="knob-cta__arrow">
+                          <svg viewBox="0 0 14 14" shape-rendering="crispEdges">
+                            <path d="M7 2h2v2h2v2h1v4H9v2H5v-2H3V6h1V4h2v2h1V4h5V2z" fill="currentColor" />
+                          </svg>
+                        </span>
+                        <span id="knobCtaText">点我开扭</span>
+                      </span>
+                      <span class="knob__ticks" aria-hidden="true"></span>
+                      <span class="knob__wheel" id="knobWheel" aria-hidden="true">
+                        <span class="knob__grip knob__grip--h"></span>
+                        <span class="knob__grip knob__grip--v"></span>
+                        <span class="knob__cap">
+                          <span class="knob__pointer"></span>
+                        </span>
+                      </span>
+                    </button>
+
+                    <div class="coin-slot" aria-hidden="true">
+                      <span class="coin-slot__plate">1 PLAY</span>
+                      <span class="coin-slot__hole"></span>
+                      <span class="coin-slot__led"></span>
+                    </div>
+                  </div>
+
+                  <div class="chute" aria-hidden="true">
+                    <div class="chute__frame">
+                      <div class="chute__hole"><i></i></div>
+                    </div>
+                  </div>
+
+                  <div class="cabinet__sticker cabinet__sticker--left" aria-hidden="true">
+                    <span>PUSH</span>
+                    <b>取蛋口 ↓</b>
+                  </div>
+                  <div class="cabinet__sticker cabinet__sticker--right" aria-hidden="true">
+                    <span>NO. 08</span>
+                    <b>LUCKY BLOCK</b>
+                  </div>
+                </div>
+
+                <!-- 取蛋托盘 -->
+                <div class="tray">
+                  <div class="tray__bay">
+                    <div class="tray__back" aria-hidden="true"></div>
+                    <div class="tray__floor" id="trayFloor"></div>
+                  </div>
+                  <div class="tray__lip">
+                    <span>取 蛋 口</span>
+                  </div>
+                </div>
+
+                <!-- 机脚 -->
+                <div class="machine__foot machine__foot--left" aria-hidden="true"><i></i><i></i><i></i></div>
+                <div class="machine__foot machine__foot--right" aria-hidden="true"><i></i><i></i><i></i></div>
+
+                <!-- 滚出的方块层 -->
+                <div class="capsule-layer" id="capsuleLayer" aria-hidden="true">
+                  <div class="capsule-shadow" id="capsuleShadow"></div>
+                  <div class="capsule-pos" id="capsulePos">
+                    <div class="capsule-tumble" id="capsuleTumble"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="stage__hint" id="stageHint">
+            <span class="hint-key">SPACE</span>
+            <span id="hintText">点击旋钮或按空格，转动你的好运</span>
+          </div>
+        </section>
+
+        <!-- 主按钮与历史 -->
+        <section class="hero-actions" aria-label="操作区">
+          <div class="cta-row">
+            <button class="btn btn--primary btn--draw" id="drawBtn" type="button">
+              <span class="btn__coin" aria-hidden="true"></span>
+              <span class="btn__label">
+                <b id="drawBtnText">投币开扭</b>
+                <small>TURN THE KNOB</small>
+              </span>
+              <span class="btn__arrow" aria-hidden="true">→</span>
+            </button>
+            <button
+              class="btn btn--ghost btn--reset"
+              id="resetBtn"
+              type="button"
+              title="让扭蛋机恢复到初始状态"
+              aria-label="重置界面，恢复到初始状态"
+            >
+              <svg viewBox="0 0 20 20" shape-rendering="crispEdges" aria-hidden="true">
+                <path d="M4 3h7v2H5v10h10V9h2v8H3V5h1V3zM12 3h5v5h-2V6h-1V5h-2V3z" fill="currentColor" />
+              </svg>
+              <span>重置</span>
+            </button>
+          </div>
+
+          <div class="history-card">
+            <div class="history-card__head">
+              <span class="history-card__title"><b>最近战利品</b><small>RECENT DROPS</small></span>
+              <span class="history-card__count" id="historyCount">累计 0 抽</span>
+            </div>
+            <div class="history-list" id="historyList"></div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="site-foot">
+        <span>© 2026 BLOCK ARCADE</span>
+        <span class="site-foot__dot">·</span>
+        <span>像素风扭蛋实验室</span>
+      </footer>
+    </div>
+
+    <!-- 开奖舞台 -->
+    <div class="reveal" id="reveal" aria-hidden="true">
+      <div class="reveal__backdrop" id="revealBackdrop"></div>
+      <div class="reveal__rays" aria-hidden="true"></div>
+      <div class="reveal__dither" aria-hidden="true"></div>
+
+      <div class="reveal__stage">
+        <div class="open-block" id="openBlock" aria-hidden="true">
+          <div class="ob-glow"></div>
+          <div class="ob-beam"></div>
+          <div class="ob-shadow"></div>
+          <div class="ob-scene" id="obScene" data-block="grass">
+            <span class="ob-face ob-face--front"></span>
+            <span class="ob-face ob-face--back"></span>
+            <span class="ob-face ob-face--right"></span>
+            <span class="ob-face ob-face--left"></span>
+            <span class="ob-face ob-face--bottom"></span>
+            <span class="ob-inside"></span>
+            <span class="ob-lid-hinge">
+              <span class="ob-lid-local">
+                <span class="ob-face ob-face--lidtop"></span>
+              </span>
+            </span>
+          </div>
+          <div class="ob-sparks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="ob-puffs"><i></i><i></i><i></i><i></i></div>
+        </div>
+
+        <div class="paper-pos" id="paperPos" aria-hidden="true">
+          <article class="paper" id="paper">
+            <span class="paper__tape" aria-hidden="true"></span>
+            <div class="paper__inner">
+              <header class="paper__head">
+                <div class="paper__brand">
+                  <span class="paper__star" aria-hidden="true">✦</span>
+                  <div>
+                    <b>幸运纸条</b>
+                    <small>LUCKY NOTE</small>
+                  </div>
+                </div>
+                <div class="paper__no" id="ticketNo">NO.0000</div>
+              </header>
+
+              <div class="paper__hero">
+                <div class="paper__cube-wrap">
+                  <div class="paper__cube" id="ticketCube" aria-hidden="true"></div>
+                </div>
+                <div class="paper__meta">
+                  <span class="rarity rarity--common" id="ticketRarity">普通</span>
+                  <span class="paper__blockname" id="ticketBlockName">草方块</span>
+                </div>
+                <h2 id="ticketName">幸运奖励</h2>
+                <p id="ticketDesc">好运正在派送中。</p>
+              </div>
+
+              <div class="paper__perf" aria-hidden="true"></div>
+
+              <footer class="paper__foot">
+                <div class="paper__stamp" id="ticketStamp" aria-hidden="true">
+                  <span>好运</span>
+                  <b>认证</b>
+                </div>
+                <div class="paper__code">
+                  <b id="ticketCode">BG-2026-0000</b>
+                  <small>凭此纸条兑换今日好运</small>
+                </div>
+                <div class="paper__barcode" aria-hidden="true"></div>
+              </footer>
+            </div>
+            <span class="paper__fold paper__fold--v" aria-hidden="true"></span>
+            <span class="paper__fold paper__fold--h" aria-hidden="true"></span>
+          </article>
+        </div>
+      </div>
+
+      <div class="reveal__actions" id="revealActions">
+        <button class="btn btn--primary btn--again" id="againBtn" type="button">
+          <span>再扭一次</span>
+          <kbd>SPACE</kbd>
+        </button>
+        <button class="btn btn--paperkeep" id="keepBtn" type="button">收下纸条 · 重置</button>
+      </div>
+    </div>
+
+    <!-- 奖品设置抽屉 -->
+    <div class="settings" id="settings" aria-hidden="true">
+      <div class="settings__backdrop" id="settingsBackdrop"></div>
+      <aside class="settings__panel" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+        <header class="settings__header">
+          <div>
+            <div class="panel-eyebrow">PRIZE CONFIG · 奖励控制台</div>
+            <h2 id="settingsTitle">奖品设置</h2>
+            <p>自由配置 8 个奖项、对应方块与中奖概率，保存后立即生效。</p>
+          </div>
+          <button class="icon-btn" id="closeSettingsBtn" type="button" aria-label="关闭设置">
+            <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+              <path d="M2 2h3v2h2v2h2V4h2V2h3v3h-2v2H10v2h2v2h2v3h-3v-2H9V10H7v2H5v2H2v-3h2V9h2V7H4V5H2V2z" fill="currentColor" />
+            </svg>
+          </button>
+        </header>
+
+        <div class="settings__body" id="settingsBody">
+          <section class="slot-section" aria-label="选择奖项槽位">
+            <div class="section-label">
+              <span>选择奖项槽位</span>
+              <small id="settingsTotalHint">总权重 100</small>
+            </div>
+            <div class="slot-tabs" id="slotTabs" role="tablist" aria-label="8 个奖项槽位"></div>
+          </section>
+
+          <section class="edit-card" aria-label="编辑当前奖项">
+            <div class="edit-card__preview">
+              <div class="preview-stage">
+                <div class="preview-stage__glow" id="previewGlow"></div>
+                <div class="preview-stage__grid" aria-hidden="true"></div>
+                <div class="preview-stage__cube" id="settingsCubePreview" aria-hidden="true"></div>
+                <span class="preview-stage__tag">SLOT <b id="previewSlotNum">01</b></span>
+              </div>
+              <div class="preview-info">
+                <span class="preview-info__eyebrow">CURRENT BLOCK</span>
+                <strong id="previewBlockName">草方块</strong>
+                <small id="previewBlockEn">GRASS BLOCK</small>
+                <div class="preview-info__chance">
+                  <span>中奖概率</span>
+                  <b id="previewChance">18.0%</b>
+                  <span class="rarity rarity--common" id="previewRarity">普通</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-label">
+                <span>方块外观</span>
+                <small>选到已使用的方块时，会自动互换槽位</small>
+              </div>
+              <div class="block-picker" id="blockPicker" role="group" aria-label="选择方块外观"></div>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="prizeNameInput">
+                <span>奖项名称</span>
+                <small><span id="nameCount">0</span>/20</small>
+              </label>
+              <input
+                class="text-input"
+                id="prizeNameInput"
+                type="text"
+                maxlength="20"
+                placeholder="例如：奶茶自由券"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <span class="field-error" id="nameError" role="alert"></span>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="prizeDescInput">
+                <span>奖项说明</span>
+                <small><span id="descCount">0</span>/48</small>
+              </label>
+              <textarea
+                class="text-input text-input--area"
+                id="prizeDescInput"
+                maxlength="48"
+                rows="2"
+                placeholder="写下兑奖说明或一句好运寄语"
+                spellcheck="false"
+              ></textarea>
+            </div>
+
+            <div class="field-group field-group--weight">
+              <div>
+                <div class="field-label">
+                  <span>中奖权重</span>
+                  <small>1 ~ 99，数值越大越容易抽中</small>
+                </div>
+                <div class="weight-control">
+                  <button class="weight-btn" id="weightMinus" type="button" aria-label="降低权重">−</button>
+                  <input
+                    id="prizeWeightInput"
+                    type="number"
+                    inputmode="numeric"
+                    min="1"
+                    max="99"
+                    step="1"
+                    value="18"
+                    aria-label="中奖权重"
+                  />
+                  <button class="weight-btn" id="weightPlus" type="button" aria-label="提高权重">+</button>
+                </div>
+              </div>
+              <div class="weight-summary">
+                <span>占全部权重</span>
+                <strong id="previewChanceInline">18.0%</strong>
+                <small id="weightHint">系统将按权重随机抽取</small>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <footer class="settings__footer">
+          <button class="btn btn--text" id="defaultsBtn" type="button">恢复默认奖项</button>
+          <div class="settings__footer-right">
+            <button class="btn btn--dark" id="cancelSettingsBtn" type="button">取消</button>
+            <button class="btn btn--primary btn--save" id="saveSettingsBtn" type="button">
+              <span>保存设置</span>
+            </button>
+          </div>
+        </footer>
+      </aside>
+    </div>
+
+    <div class="fx-layer" aria-hidden="true">
+      <canvas id="fxCanvas"></canvas>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite">
+      <span class="toast__icon" aria-hidden="true"></span>
+      <span id="toastText"></span>
+    </div>
+    <div class="sr-only" id="srLive" aria-live="polite" aria-atomic="true"></div>
+
+    <script src="js/blocks.js" defer></script>
+    <script src="js/app.js" defer></script>
+  </body>
+</html>
