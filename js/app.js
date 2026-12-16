@@ -10,12 +10,20 @@
   const ORDER = Blocks.ORDER;
 
   const STORAGE_KEY = 'block-gacha:v1';
+  const MAX_HISTORY = 500;
+  const HISTORY_PREVIEW = 4;
   const MACHINE_W = 520;
   const MACHINE_H = 760;
   const CAPSULE_SIZE = 54;
   const SPIN_MS = 2000;
   const CAPSULE_MS = 1550;
   const REDUCED_MOTION = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const WEATHER_SEQUENCE = [
+    { key: 'sunny', label: '晴天', hold: 8500 },
+    { key: 'cloudy', label: '阴天', hold: 8000 },
+    { key: 'rain', label: '下雨', hold: 9500 },
+    { key: 'snow', label: '下雪', hold: 9000 }
+  ];
 
   const DEFAULT_PRIZES = [
     {
@@ -144,17 +152,9 @@
 
   function normalizePrizes(input, allowFallback) {
     if (!Array.isArray(input) || input.length !== 8) return buildDefaultPrizes();
-    const used = new Set();
     return input.map(function (item, index) {
       const fallback = DEFAULT_PRIZES[index];
-      let block = item && BLOCKS[item.block] ? item.block : '';
-      if (!block || used.has(block)) {
-        block = ORDER.find(function (id) {
-          return !used.has(id);
-        });
-      }
-      if (!block) block = fallback.block;
-      used.add(block);
+      const block = item && BLOCKS[item.block] ? item.block : fallback.block;
       const rawName = cleanText(item && item.name, 20);
       const name = rawName || (allowFallback ? fallback.name : '');
       const desc = cleanText(item && item.desc, 48);
@@ -189,8 +189,8 @@
     app.history = [];
     if (Array.isArray(raw.history)) {
       app.history = raw.history
-        .slice(0, 4)
-        .map(function (item) {
+        .slice(0, MAX_HISTORY)
+        .map(function (item, index) {
           if (!item || typeof item !== 'object') return null;
           const block = BLOCKS[item.block] ? item.block : 'grass';
           const name = cleanText(item.name, 20) || BLOCKS[block].name;
@@ -199,11 +199,17 @@
             : 0;
           const knownLabels = ['传说', '史诗', '稀有', '普通'];
           const rarity = knownLabels.indexOf(item.rarity) >= 0 ? item.rarity : rarityFor(chance).label;
+          const parsedNo = Number(item.drawNo);
+          const drawNo =
+            Number.isFinite(parsedNo) && parsedNo > 0
+              ? Math.floor(parsedNo)
+              : Math.max(1, app.draws ? app.draws - index : raw.history.length - index);
           return {
             block: block,
             name: name,
             chance: chance,
             rarity: rarity,
+            drawNo: drawNo,
             ts: Number.isFinite(Number(item.ts)) ? Number(item.ts) : Date.now()
           };
         })
@@ -650,6 +656,28 @@
       this.tone({ freq: 168, to: 54, type: 'sine', dur: 0.3, gain: 0.2, when: 0.025, dest: group });
       this.noise({ type: 'highpass', freq: 4300, q: 0.6, dur: 0.3, gain: 0.044, when: 0.085, dest: group });
 
+      // Six cardboard-like face flaps peeling open one after another.
+      [0.12, 0.18, 0.24, 0.3, 0.36, 0.42].forEach(function (time, index) {
+        this.tone({
+          freq: 270 + index * 34,
+          to: 176 + index * 14,
+          type: 'square',
+          dur: 0.034,
+          gain: 0.032,
+          when: time,
+          dest: group
+        });
+        this.noise({
+          type: 'bandpass',
+          freq: 1700 + index * 170,
+          q: 1.5,
+          dur: 0.028,
+          gain: 0.024,
+          when: time,
+          dest: group
+        });
+      }, this);
+
       // Confetti popper crackle.
       [0.08, 0.125, 0.17, 0.215, 0.27].forEach(function (time, index) {
         this.noise({
@@ -992,6 +1020,9 @@
   let toastTimer = 0;
   let previewAnim = null;
   let settingsSubmitting = false;
+  let historyConfirmTimer = 0;
+  let weatherTimer = 0;
+  let weatherIndex = 0;
 
   const state = {
     phase: 'idle', // idle | spinning | ejecting | revealing
@@ -1004,6 +1035,8 @@
     settingsOpen: false,
     settingsDraft: null,
     settingsReturnFocus: null,
+    historyOpen: false,
+    historyReturnFocus: null,
     autoScrolled: false
   };
 
@@ -1039,6 +1072,25 @@
     els.historyList = $('#historyList');
     els.stageHint = $('#stageHint');
     els.hintText = $('#hintText');
+    els.world = $('.world');
+    els.weatherRain = $('#weatherRain');
+    els.weatherSnow = $('#weatherSnow');
+    els.historyViewBtn = $('#historyViewBtn');
+    els.historyClearBtn = $('#historyClearBtn');
+
+    els.historyModal = $('#historyModal');
+    els.historyModalPanel = $('.history-modal__panel');
+    els.historyBackdrop = $('#historyBackdrop');
+    els.closeHistoryBtn = $('#closeHistoryBtn');
+    els.historyCloseFooterBtn = $('#historyCloseFooterBtn');
+    els.historyModalClearBtn = $('#historyModalClearBtn');
+    els.historyModalList = $('#historyModalList');
+    els.historyModalCount = $('#historyModalCount');
+    els.historyModalDraws = $('#historyModalDraws');
+    els.historyConfirm = $('#historyConfirm');
+    els.historyConfirmText = $('#historyConfirmText');
+    els.historyConfirmCancel = $('#historyConfirmCancel');
+    els.historyConfirmOk = $('#historyConfirmOk');
 
     els.reveal = $('#reveal');
     els.revealActions = $('#revealActions');
@@ -1238,32 +1290,54 @@
   function renderPrizeField() {
     els.prizeField.replaceChildren();
     els.prizeField.classList.remove('is-spinning', 'is-locked');
-    const chaosX = [19, -16, 21, -14, 15, -22, 17, -18];
-    const chaosY = [-30, -24, -34, -27, -32, -25, -29, -33];
-    const chaosRot = [-15, 17, -19, 13, 16, -12, 18, -16];
+    // Each tile crosses the chamber to a different corner so the whole field
+    // mixes together instead of every cube spinning inside its own cell.
+    const mixRoutes = [
+      [[3, 1], [2, 0], [1, 1], [0, 0]],
+      [[0, 1], [3, 0], [2, 1], [3, 1]],
+      [[0, 0], [3, 1], [1, 0], [2, 1]],
+      [[0, 1], [2, 0], [1, 1], [0, 0]],
+      [[3, 0], [1, 1], [2, 0], [3, 1]],
+      [[2, 0], [0, 1], [3, 1], [1, 0]],
+      [[1, 0], [3, 0], [0, 1], [2, 0]],
+      [[0, 0], [1, 1], [3, 0], [0, 1]]
+    ];
+    const cellW = 104;
+    const cellH = 116;
 
     app.prizes.forEach(function (prize, index) {
       const block = BLOCKS[prize.block] || BLOCKS.grass;
+      const col = index % 4;
+      const row = Math.floor(index / 4);
+      const route = mixRoutes[index % mixRoutes.length];
       const tile = document.createElement('div');
       tile.className = 'prize-tile';
       tile.dataset.index = String(index);
-      tile.dataset.block = prize.block;
+      tile.dataset.block = block.id;
       tile.setAttribute('aria-hidden', 'true');
       tile.style.setProperty('--accent', block.accent);
       tile.style.setProperty('--delay', (-(0.4 + index * 0.37)).toFixed(2) + 's');
       tile.style.setProperty('--bob-dur', (3.5 + (index % 4) * 0.43).toFixed(2) + 's');
-      tile.style.setProperty('--tx', chaosX[index] + 'px');
-      tile.style.setProperty('--ty', chaosY[index] + 'px');
-      tile.style.setProperty('--rot', chaosRot[index] + 'deg');
-      tile.style.setProperty('--chaos-dur', (0.4 + (index % 4) * 0.035).toFixed(2) + 's');
-      tile.style.setProperty('--tumble-dur', (0.5 + (index % 3) * 0.055).toFixed(2) + 's');
-      tile.style.setProperty('--tumble-delay', (-0.07 * index).toFixed(2) + 's');
+      tile.style.setProperty('--mix-dur', (1.18 + (index % 4) * 0.14).toFixed(2) + 's');
+      tile.style.setProperty('--mix-delay', (-0.13 * index).toFixed(2) + 's');
+      tile.style.setProperty('--mix-order', String(index + 1));
+      tile.style.setProperty('--tumble-dur', (0.82 + (index % 3) * 0.14).toFixed(2) + 's');
+      tile.style.setProperty('--tumble-delay', (-0.09 * index).toFixed(2) + 's');
+      tile.style.setProperty('--tumble-dir', index % 2 === 0 ? 'normal' : 'reverse');
+      route.forEach(function (cell, step) {
+        const dx = (cell[0] - col) * cellW;
+        const dy = (cell[1] - row) * cellH;
+        const rot = (step % 2 === 0 ? -1 : 1) * (7 + ((index + step) % 4) * 3);
+        tile.style.setProperty('--mx' + (step + 1), dx + 'px');
+        tile.style.setProperty('--my' + (step + 1), dy + 'px');
+        tile.style.setProperty('--mr' + (step + 1), rot + 'deg');
+      });
 
       const bob = document.createElement('span');
       bob.className = 'prize-bob';
       const spin = document.createElement('span');
       spin.className = 'prize-spin';
-      spin.appendChild(Blocks.createCube(prize.block, '75px'));
+      spin.appendChild(Blocks.createCube(block.id, '75px'));
       bob.appendChild(spin);
       tile.appendChild(bob);
       els.prizeField.appendChild(tile);
@@ -1278,6 +1352,8 @@
 
   function renderHistory() {
     els.historyCount.textContent = '累计 ' + app.draws + ' 抽';
+    if (els.historyViewBtn) els.historyViewBtn.disabled = !app.history.length;
+    if (els.historyClearBtn) els.historyClearBtn.disabled = !app.history.length;
     els.historyList.replaceChildren();
     if (!app.history.length) {
       const empty = document.createElement('div');
@@ -1286,13 +1362,15 @@
       els.historyList.appendChild(empty);
       return;
     }
-    app.history.slice(0, 4).forEach(function (item, index) {
+    app.history.slice(0, HISTORY_PREVIEW).forEach(function (item, index) {
       const block = BLOCKS[item.block] || BLOCKS.grass;
-      const chip = document.createElement('div');
+      const chip = document.createElement('button');
+      chip.type = 'button';
       chip.className = 'history-chip';
       chip.style.setProperty('--chip-color', block.accent);
       chip.style.animationDelay = index * 0.055 + 's';
       chip.title = item.name + ' · ' + block.name + ' · ' + item.rarity;
+      chip.setAttribute('aria-label', '查看抽奖记录：' + item.name + '，' + block.name + '，' + item.rarity);
 
       const swatch = document.createElement('span');
       swatch.className = 'history-chip__swatch';
@@ -1307,12 +1385,219 @@
       text.appendChild(meta);
       chip.appendChild(swatch);
       chip.appendChild(text);
+      chip.addEventListener('click', function () {
+        openHistory();
+      });
       els.historyList.appendChild(chip);
     });
   }
 
+  function rarityKeyForLabel(label) {
+    if (label === '传说') return 'legend';
+    if (label === '史诗') return 'epic';
+    if (label === '稀有') return 'rare';
+    return 'common';
+  }
+
+  function formatRecordTime(timestamp) {
+    const date = new Date(timestamp);
+    if (Number.isNaN(date.getTime())) return '--';
+    const now = new Date();
+    const month = pad(date.getMonth() + 1, 2);
+    const day = pad(date.getDate(), 2);
+    const hour = pad(date.getHours(), 2);
+    const minute = pad(date.getMinutes(), 2);
+    if (date.getFullYear() === now.getFullYear()) {
+      return month + '-' + day + ' ' + hour + ':' + minute;
+    }
+    return date.getFullYear() + '-' + month + '-' + day + ' ' + hour + ':' + minute;
+  }
+
+  function renderHistoryModal() {
+    if (!els.historyModalList) return;
+    els.historyModalCount.textContent = '共 ' + app.history.length + ' 条记录';
+    els.historyModalDraws.textContent = '累计 ' + app.draws + ' 抽';
+    els.historyModalClearBtn.disabled = !app.history.length;
+    els.historyModalList.replaceChildren();
+
+    if (!app.history.length) {
+      const empty = document.createElement('div');
+      empty.className = 'history-modal__empty';
+      const icon = document.createElement('span');
+      icon.className = 'history-modal__empty-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      const title = document.createElement('b');
+      title.textContent = '还没有抽奖记录';
+      const hint = document.createElement('span');
+      hint.textContent = '累计抽数会继续保留，去转动旋钮收集第一份战利品吧。';
+      empty.appendChild(icon);
+      empty.appendChild(title);
+      empty.appendChild(hint);
+      els.historyModalList.appendChild(empty);
+      return;
+    }
+
+    const list = document.createElement('ol');
+    list.className = 'history-records';
+    app.history.forEach(function (item, index) {
+      const block = BLOCKS[item.block] || BLOCKS.grass;
+      const drawNo = item.drawNo || Math.max(1, app.draws - index);
+      const row = document.createElement('li');
+      row.className = 'history-record';
+      row.style.setProperty('--record-accent', block.accent);
+
+      const cubeWrap = document.createElement('span');
+      cubeWrap.className = 'history-record__cube';
+      cubeWrap.setAttribute('aria-hidden', 'true');
+      cubeWrap.appendChild(Blocks.createCube(block.id, '32px'));
+
+      const main = document.createElement('div');
+      main.className = 'history-record__main';
+      const titleRow = document.createElement('div');
+      titleRow.className = 'history-record__title';
+      const name = document.createElement('b');
+      name.textContent = item.name;
+      const no = document.createElement('small');
+      no.textContent = 'NO.' + pad(drawNo, 4);
+      titleRow.appendChild(name);
+      titleRow.appendChild(no);
+
+      const meta = document.createElement('div');
+      meta.className = 'history-record__meta';
+      const blockName = document.createElement('span');
+      blockName.className = 'history-record__block';
+      blockName.textContent = block.name;
+      const rarity = document.createElement('span');
+      rarity.className = 'history-record__rarity history-record__rarity--' + rarityKeyForLabel(item.rarity);
+      rarity.textContent = item.rarity;
+      const chance = document.createElement('span');
+      chance.className = 'history-record__chance';
+      chance.textContent = Number(item.chance) > 0 ? '概率 ' + formatPercent(Number(item.chance)) : '概率 --';
+      meta.appendChild(blockName);
+      meta.appendChild(rarity);
+      meta.appendChild(chance);
+      main.appendChild(titleRow);
+      main.appendChild(meta);
+
+      const time = document.createElement('time');
+      time.className = 'history-record__time';
+      const date = new Date(item.ts);
+      if (!Number.isNaN(date.getTime())) time.dateTime = date.toISOString();
+      time.textContent = formatRecordTime(item.ts);
+
+      row.appendChild(cubeWrap);
+      row.appendChild(main);
+      row.appendChild(time);
+      list.appendChild(row);
+    });
+    els.historyModalList.appendChild(list);
+  }
+
+  function hideHistoryConfirm() {
+    window.clearTimeout(historyConfirmTimer);
+    historyConfirmTimer = 0;
+    if (els.historyConfirm) els.historyConfirm.classList.remove('is-show');
+  }
+
+  function showHistoryConfirm() {
+    if (!app.history.length || !els.historyConfirm) return;
+    els.historyConfirmText.textContent = '确定清空全部 ' + app.history.length + ' 条记录吗？累计抽数会保留。';
+    els.historyConfirm.classList.add('is-show');
+    const cancel = els.historyConfirmCancel;
+    if (cancel) {
+      window.setTimeout(function () {
+        if (state.historyOpen) cancel.focus({ preventScroll: true });
+      }, 30);
+    }
+  }
+
+  function clearHistoryRecords() {
+    if (!app.history.length) {
+      hideHistoryConfirm();
+      return;
+    }
+    const cleared = app.history.length;
+    app.history = [];
+    saveState();
+    renderHistory();
+    renderHistoryModal();
+    hideHistoryConfirm();
+    sound.tab();
+    showToast('已清空 ' + cleared + ' 条抽奖记录，累计抽数已保留', { duration: 2400 });
+    announce('抽奖记录已清空，累计抽数已保留。');
+    if (els.closeHistoryBtn) els.closeHistoryBtn.focus({ preventScroll: true });
+  }
+
+  function openHistory(options) {
+    if (state.historyOpen) return;
+    if (isBusy()) {
+      showToast('方块正在翻滚，等这次抽完再查看记录吧', { duration: 2000 });
+      sound.error();
+      return;
+    }
+    if (state.settingsOpen) return;
+    const opts = options || {};
+    sound.ensure();
+    sound.openPanel();
+    state.historyReturnFocus = document.activeElement;
+    state.historyOpen = true;
+    hideHistoryConfirm();
+    renderHistoryModal();
+    els.historyModal.classList.add('is-open');
+    els.historyModal.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('is-history-open', 'is-locked');
+    els.page.inert = true;
+    els.page.setAttribute('aria-hidden', 'true');
+    if (opts.confirmClear && app.history.length) showHistoryConfirm();
+    window.setTimeout(function () {
+      if (!state.historyOpen) return;
+      if (els.historyConfirm.classList.contains('is-show') && els.historyConfirmCancel) {
+        els.historyConfirmCancel.focus({ preventScroll: true });
+        return;
+      }
+      if (els.closeHistoryBtn) els.closeHistoryBtn.focus({ preventScroll: true });
+    }, 80);
+  }
+
+  function closeHistory() {
+    if (!state.historyOpen) return;
+    state.historyOpen = false;
+    hideHistoryConfirm();
+    els.historyModal.classList.remove('is-open');
+    els.historyModal.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('is-history-open');
+    document.body.classList.toggle('is-locked', state.settingsOpen);
+    els.page.inert = false;
+    els.page.removeAttribute('aria-hidden');
+    sound.closePanel();
+    const target =
+      state.historyReturnFocus && document.contains(state.historyReturnFocus) ? state.historyReturnFocus : els.historyViewBtn;
+    state.historyReturnFocus = null;
+    window.setTimeout(function () {
+      if (state.historyOpen) return;
+      try {
+        target.focus({ preventScroll: true });
+      } catch (error) {
+        if (els.historyViewBtn) els.historyViewBtn.focus({ preventScroll: true });
+      }
+    }, 30);
+  }
+
+  function handleHistoryClearRequest() {
+    if (isBusy()) {
+      showToast('方块正在翻滚，等这次抽完再清空记录吧', { duration: 2000 });
+      sound.error();
+      return;
+    }
+    if (!app.history.length) return;
+    sound.ensure();
+    sound.tab();
+    if (!state.historyOpen) openHistory({ confirmClear: true });
+    else showHistoryConfirm();
+  }
+
   function updateTicketContent(prize, drawNumber, rarity) {
-    const block = BLOCKS[prize.block];
+    const block = BLOCKS[prize.block] || BLOCKS.grass;
     const nameLength = Array.from(prize.name).length;
     els.ticketNo.textContent = 'NO.' + pad(drawNumber, 4);
     els.ticketRarity.textContent = rarity.label;
@@ -1322,9 +1607,9 @@
     els.ticketName.classList.toggle('is-long', nameLength > 9 && nameLength <= 14);
     els.ticketName.classList.toggle('is-xlong', nameLength > 14);
     els.ticketDesc.textContent = prize.desc || '好运已送达，请查收这份来自方块世界的奖励。';
-    els.ticketCube.replaceChildren(Blocks.createCube(prize.block));
+    els.ticketCube.replaceChildren(Blocks.createCube(block.id));
     els.ticketCode.textContent = 'BG-' + new Date().getFullYear() + '-' + pad(drawNumber, 4);
-    els.obScene.dataset.block = prize.block;
+    els.obScene.dataset.block = block.id;
     els.paper.style.setProperty('--accent', block.accent);
   }
 
@@ -1440,7 +1725,6 @@
     els.reveal.classList.remove('is-visible', 'is-open', 'is-actions');
     els.reveal.setAttribute('aria-hidden', 'true');
     els.openBlock.classList.remove('is-shaking', 'is-open');
-    els.openBlock.style.removeProperty('--lid-angle');
     if (els.paper && els.paper.getAnimations) {
       els.paper.getAnimations().forEach(function (animation) {
         if (animation.effect && animation.effect.target === els.paper) {
@@ -1643,11 +1927,12 @@
         name: prize.name,
         chance: chanceOf(prize, app.prizes),
         rarity: rarity.label,
+        drawNo: drawNumber,
         ts: Date.now()
       }
     ]
       .concat(app.history)
-      .slice(0, 4);
+      .slice(0, MAX_HISTORY);
     saveState();
     renderHistory();
   }
@@ -1668,11 +1953,13 @@
     state.phase = 'spinning';
 
     const index = weightedPickIndex(app.prizes);
-    const sourcePrize = app.prizes[index];
+    const fallbackPrize = DEFAULT_PRIZES[index] || DEFAULT_PRIZES[0];
+    const sourcePrize = app.prizes[index] || fallbackPrize;
+    const blockId = BLOCKS[sourcePrize.block] ? sourcePrize.block : fallbackPrize.block;
     const prize = {
-      block: sourcePrize.block,
-      name: sourcePrize.name,
-      desc: sourcePrize.desc,
+      block: blockId,
+      name: sourcePrize.name || fallbackPrize.name,
+      desc: sourcePrize.desc || fallbackPrize.desc || '',
       weight: sourcePrize.weight
     };
     const rarity = rarityFor(chanceOf(prize, app.prizes));
@@ -1725,7 +2012,12 @@
     const chosenTile = els.prizeField.children[index];
     if (chosenTile) {
       const tileRect = chosenTile.getBoundingClientRect();
-      fx.sparkleRing(tileRect.left + tileRect.width / 2, tileRect.top + tileRect.height / 2, [BLOCKS[prize.block].accent, '#fff3b5', '#ffd44b'], 22);
+      fx.sparkleRing(
+        tileRect.left + tileRect.width / 2,
+        tileRect.top + tileRect.height / 2,
+        [BLOCKS[prize.block].accent, '#fff3b5', '#ffd44b'],
+        22
+      );
     }
 
     await wait(REDUCED_MOTION ? 60 : 260);
@@ -1769,10 +2061,10 @@
   }
 
   async function showReveal(runId, prize, index, drawNumber, rarity, plan) {
+    const block = BLOCKS[prize.block] || BLOCKS.grass;
     updateTicketContent(prize, drawNumber, rarity);
     els.reveal.classList.remove('is-open', 'is-actions');
     els.openBlock.classList.remove('is-open', 'is-shaking');
-    els.openBlock.style.removeProperty('--lid-angle');
 
     els.reveal.classList.add('is-visible');
     els.reveal.setAttribute('aria-hidden', 'false');
@@ -1870,24 +2162,30 @@
     els.openBlock.classList.remove('is-shaking');
     void els.openBlock.offsetWidth;
 
-    // Open the lid and burst confetti.
+    // Split all six faces open one by one, then let the celebration build.
     els.openBlock.classList.add('is-open');
     els.reveal.classList.add('is-open');
     sound.playOpen();
     const burstX = vw / 2;
     const burstY = blockFinalY - 8;
-    fx.confettiBurst(burstX, burstY, { count: 118 });
-    fx.sparkleRing(burstX, burstY, [BLOCKS[prize.block].accent, '#fff3b5', '#ffd44b', '#fff8de'], 30);
+    fx.confettiBurst(burstX, burstY, { count: 56 });
+    fx.sparkleRing(burstX, burstY, [block.accent, '#fff3b5', '#ffd44b', '#fff8de'], 22);
     if (!REDUCED_MOTION) {
-      // Delay the ring so it reads as light spilling from the lid.
       window.setTimeout(function () {
         if (runId === state.runId) {
-          fx.sparkleRing(burstX, burstY, [BLOCKS[prize.block].accent, '#fff3b5', '#ffd44b'], 18);
+          fx.sparkleRing(burstX, burstY, [block.accent, '#fff3b5', '#ffd44b'], 18);
         }
-      }, 150);
+      }, 190);
+      window.setTimeout(function () {
+        if (runId === state.runId) {
+          fx.confettiBurst(burstX, burstY, { count: 76 });
+          fx.sparkleRing(burstX, burstY, [block.accent, '#fff3b5', '#ffd44b', '#fff8de'], 24);
+        }
+      }, 380);
     }
 
-    await wait(REDUCED_MOTION ? 90 : 265);
+    // Let the six faces peel open one by one before the note rises out.
+    await wait(REDUCED_MOTION ? 90 : 720);
     if (runId !== state.runId) return;
 
     // The lucky note rises out of the opened block and unfolds.
@@ -1981,7 +2279,7 @@
       '恭喜抽中：' +
         prize.name +
         '，来自' +
-        BLOCKS[prize.block].name +
+        block.name +
         '，稀有度' +
         rarity.label +
         '。'
@@ -2126,18 +2424,8 @@
     const activeIndex = state.activeSettingsSlot;
     const active = draft[activeIndex];
     if (!active || active.block === blockId || !BLOCKS[blockId]) return;
-    const ownerIndex = draft.findIndex(function (prize, index) {
-      return index !== activeIndex && prize.block === blockId;
-    });
-    if (ownerIndex >= 0) {
-      draft[ownerIndex].block = active.block;
-      active.block = blockId;
-      sound.tab();
-      showToast('已与 ' + pad(ownerIndex + 1, 2) + ' 号槽位互换方块', { duration: 1450 });
-    } else {
-      active.block = blockId;
-      sound.tab();
-    }
+    active.block = blockId;
+    sound.tab();
     renderSlotTabs();
     renderBlockPicker(blockId);
     refreshPreviewCube(true);
@@ -2166,12 +2454,12 @@
 
   function refreshPreviewCube(animate) {
     const prize = currentDraftPrize();
-    const block = BLOCKS[prize.block];
+    const block = BLOCKS[prize.block] || BLOCKS.grass;
     els.editCard.style.setProperty('--accent', block.accent);
     els.previewSlotNum.textContent = pad(state.activeSettingsSlot + 1, 2);
     els.previewBlockName.textContent = block.name;
     els.previewBlockEn.textContent = block.en;
-    els.settingsCubePreview.replaceChildren(Blocks.createCube(prize.block));
+    els.settingsCubePreview.replaceChildren(Blocks.createCube(block.id));
     if (animate && !REDUCED_MOTION) {
       const cube = $('.mc-cube', els.settingsCubePreview);
       if (cube && cube.animate) {
@@ -2234,6 +2522,7 @@
 
   function openSettings() {
     if (state.settingsOpen) return;
+    if (state.historyOpen) return;
     if (isBusy()) {
       showToast('方块正在翻滚，等这次抽完再改设置吧', { duration: 2000 });
       sound.error();
@@ -2419,6 +2708,62 @@
     showToast(app.muted ? '音效已关闭，点击右上角可以重新开启' : '音效已开启，扭动旋钮试试看吧', { duration: 1600 });
   }
 
+  /* ========================================================================
+   * Animated Minecraft weather cycle
+   * ====================================================================== */
+
+  function buildWeatherEffects() {
+    if (els.weatherRain && !els.weatherRain.children.length) {
+      for (let i = 0; i < 48; i++) {
+        const drop = document.createElement('i');
+        drop.className = 'rain-drop';
+        drop.style.setProperty('--x', ((i * 47 + 13) % 103) + '%');
+        drop.style.setProperty('--delay', (-((i * 17) % 37) / 10).toFixed(2) + 's');
+        drop.style.setProperty('--dur', (0.48 + ((i * 7) % 6) * 0.07).toFixed(2) + 's');
+        drop.style.setProperty('--len', 14 + ((i * 5) % 4) * 5 + 'px');
+        els.weatherRain.appendChild(drop);
+      }
+    }
+    if (els.weatherSnow && !els.weatherSnow.children.length) {
+      for (let i = 0; i < 38; i++) {
+        const flake = document.createElement('i');
+        flake.className = 'snow-flake';
+        flake.style.setProperty('--x', ((i * 53 + 7) % 101) + '%');
+        flake.style.setProperty('--delay', (-((i * 23) % 140) / 10).toFixed(2) + 's');
+        flake.style.setProperty('--dur', (7 + ((i * 11) % 7) * 0.9).toFixed(2) + 's');
+        flake.style.setProperty('--size', 3 + ((i * 3) % 5) + 'px');
+        flake.style.setProperty('--drift', (((i * 29) % 141) - 70) + 'px');
+        els.weatherSnow.appendChild(flake);
+      }
+    }
+  }
+
+  function applyWeather(index) {
+    if (!els.world) return;
+    const weather = WEATHER_SEQUENCE[index % WEATHER_SEQUENCE.length];
+    els.world.dataset.weather = weather.key;
+    els.world.dataset.weatherLabel = weather.label;
+  }
+
+  function advanceWeather() {
+    if (document.hidden) {
+      weatherTimer = window.setTimeout(advanceWeather, 1200);
+      return;
+    }
+    weatherIndex = (weatherIndex + 1) % WEATHER_SEQUENCE.length;
+    applyWeather(weatherIndex);
+    weatherTimer = window.setTimeout(advanceWeather, WEATHER_SEQUENCE[weatherIndex].hold);
+  }
+
+  function initWeather() {
+    if (!els.world) return;
+    buildWeatherEffects();
+    weatherIndex = 0;
+    applyWeather(weatherIndex);
+    window.clearTimeout(weatherTimer);
+    weatherTimer = window.setTimeout(advanceWeather, WEATHER_SEQUENCE[weatherIndex].hold);
+  }
+
   function handleDrawRequest() {
     if (state.settingsOpen) return;
     if (isBusy()) return;
@@ -2498,6 +2843,21 @@
     els.againBtn.addEventListener('click', handleAgainClick);
     els.keepBtn.addEventListener('click', handleKeepClick);
     els.soundBtn.addEventListener('click', toggleSound);
+    els.historyViewBtn.addEventListener('click', function () {
+      openHistory();
+    });
+    els.historyClearBtn.addEventListener('click', handleHistoryClearRequest);
+    els.closeHistoryBtn.addEventListener('click', closeHistory);
+    els.historyCloseFooterBtn.addEventListener('click', closeHistory);
+    els.historyBackdrop.addEventListener('click', closeHistory);
+    els.historyModalClearBtn.addEventListener('click', function () {
+      showHistoryConfirm();
+    });
+    els.historyConfirmCancel.addEventListener('click', function () {
+      hideHistoryConfirm();
+      if (els.closeHistoryBtn) els.closeHistoryBtn.focus({ preventScroll: true });
+    });
+    els.historyConfirmOk.addEventListener('click', clearHistoryRecords);
 
     els.settingsBtn.addEventListener('click', openSettings);
     els.closeSettingsBtn.addEventListener('click', function () {
@@ -2526,6 +2886,21 @@
     });
 
     document.addEventListener('keydown', function (event) {
+      if (state.historyOpen) {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          if (els.historyConfirm.classList.contains('is-show')) {
+            hideHistoryConfirm();
+            if (els.closeHistoryBtn) els.closeHistoryBtn.focus({ preventScroll: true });
+          } else {
+            closeHistory();
+          }
+          return;
+        }
+        trapFocus(event, els.historyModalPanel);
+        return;
+      }
+
       if (state.settingsOpen) {
         if (event.key === 'Escape') {
           event.preventDefault();
@@ -2586,6 +2961,7 @@
     buildStaticCubes();
     renderPrizeField();
     renderHistory();
+    initWeather();
     updateSoundUI();
     clearMachineClasses();
     setStatus('idle');

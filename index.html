@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#4b9ed8" />
     <meta
       name="description"
-      content="方块扭蛋机：装满八款像素方块的 H5 扭蛋抽奖游戏，支持自由配置奖项、转动旋钮、滚出幸运方块并自动打开纸条。"
+      content="方块扭蛋机：40 款像素方块样式、8 个奖项自由配置，支持混合翻滚、六面拆盒开奖、动态天气与完整抽奖记录的 H5 扭蛋抽奖游戏。"
     />
     <title>方块扭蛋机 · BLOCK GACHA</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%2364b443' d='M2 1h12v4H2z'/%3E%3Cpath fill='%237a4b2d' d='M2 5h12v10H2z'/%3E%3Cpath fill='%23508f31' d='M3 4h2v2H3zM8 3h3v2H8zM12 4h1v2h-1z'/%3E%3Cpath fill='%2398663f' d='M4 8h3v2H4zM9 11h3v2H9z'/%3E%3Cpath fill='%23623b25' d='M10 7h2v2h-2zM3 12h2v2H3z'/%3E%3C/svg%3E" />
@@ -15,8 +15,8 @@
   <body>
     <a class="skip-link" href="#mainHero">跳到扭蛋机</a>
 
-    <!-- 像素世界背景 -->
-    <div class="world" aria-hidden="true">
+    <!-- 像素世界背景：晴天 → 阴天 → 下雨 → 下雪 -->
+    <div class="world" id="world" data-weather="sunny" aria-hidden="true">
       <div class="world__sky"></div>
       <div class="world__sun"></div>
       <div class="world__sky-glow"></div>
@@ -26,6 +26,8 @@
       <div class="cloud cloud--3"></div>
       <div class="cloud cloud--4"></div>
       <div class="cloud cloud--5"></div>
+      <div class="cloud cloud--6"></div>
+      <div class="cloud cloud--7"></div>
 
       <div class="mount mount--far"></div>
       <div class="mount mount--mid"></div>
@@ -33,11 +35,17 @@
       <div class="world__terrain">
         <div class="terrain__grass"></div>
         <div class="terrain__dirt"></div>
+        <div class="terrain__snowcap"></div>
       </div>
 
       <div class="float-cube float-cube--1" data-float="grass"></div>
       <div class="float-cube float-cube--2" data-float="diamond"></div>
       <div class="float-cube float-cube--3" data-float="gold"></div>
+
+      <div class="world__weather-tint"></div>
+      <div class="weather-layer weather-layer--rain" id="weatherRain"></div>
+      <div class="weather-layer weather-layer--snow" id="weatherSnow"></div>
+      <div class="world__lightning"></div>
     </div>
 
     <div class="page">
@@ -103,13 +111,13 @@
           </h1>
 
           <p class="hero-lead">
-            八款经典像素方块藏在玻璃舱里。转动旋钮，等你的幸运方块滚出来——打开它，纸条上写着你今天的奖励。
+            40 款方块样式随心搭配，8 个奖项方块在玻璃舱里混合翻滚。<br />转动旋钮，拆开幸运方块查看今日奖励。
           </p>
 
           <div class="hero-tags" aria-label="玩法特色">
             <span class="tag">
               <i class="tag__icon tag__icon--cube" aria-hidden="true"></i>
-              8 款方块
+              40 款方块
             </span>
             <span class="tag">
               <i class="tag__icon tag__icon--sound" aria-hidden="true"></i>
@@ -288,7 +296,29 @@
           <div class="history-card">
             <div class="history-card__head">
               <span class="history-card__title"><b>最近战利品</b><small>RECENT DROPS</small></span>
-              <span class="history-card__count" id="historyCount">累计 0 抽</span>
+              <div class="history-card__tools">
+                <span class="history-card__count" id="historyCount">累计 0 抽</span>
+                <button
+                  class="history-tool-btn"
+                  id="historyViewBtn"
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-controls="historyModal"
+                  disabled
+                >
+                  查看全部
+                </button>
+                <button
+                  class="history-tool-btn history-tool-btn--danger"
+                  id="historyClearBtn"
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-controls="historyModal"
+                  disabled
+                >
+                  清空
+                </button>
+              </div>
             </div>
             <div class="history-list" id="historyList"></div>
           </div>
@@ -314,17 +344,20 @@
           <div class="ob-beam"></div>
           <div class="ob-shadow"></div>
           <div class="ob-scene" id="obScene" data-block="grass">
-            <span class="ob-face ob-face--front"></span>
-            <span class="ob-face ob-face--back"></span>
-            <span class="ob-face ob-face--right"></span>
-            <span class="ob-face ob-face--left"></span>
-            <span class="ob-face ob-face--bottom"></span>
-            <span class="ob-inside"></span>
-            <span class="ob-lid-hinge">
-              <span class="ob-lid-local">
-                <span class="ob-face ob-face--lidtop"></span>
-              </span>
+            <span class="ob-core">
+              <i class="ob-core__face ob-core__face--front"></i>
+              <i class="ob-core__face ob-core__face--back"></i>
+              <i class="ob-core__face ob-core__face--right"></i>
+              <i class="ob-core__face ob-core__face--left"></i>
+              <i class="ob-core__face ob-core__face--top"></i>
+              <i class="ob-core__face ob-core__face--bottom"></i>
             </span>
+            <span class="ob-hinge ob-hinge--top"><span class="ob-face ob-face--top"></span></span>
+            <span class="ob-hinge ob-hinge--front"><span class="ob-face ob-face--front"></span></span>
+            <span class="ob-hinge ob-hinge--right"><span class="ob-face ob-face--right"></span></span>
+            <span class="ob-hinge ob-hinge--back"><span class="ob-face ob-face--back"></span></span>
+            <span class="ob-hinge ob-hinge--left"><span class="ob-face ob-face--left"></span></span>
+            <span class="ob-hinge ob-hinge--bottom"><span class="ob-face ob-face--bottom"></span></span>
           </div>
           <div class="ob-sparks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
           <div class="ob-puffs"><i></i><i></i><i></i><i></i></div>
@@ -394,7 +427,7 @@
           <div>
             <div class="panel-eyebrow">PRIZE CONFIG · 奖励控制台</div>
             <h2 id="settingsTitle">奖品设置</h2>
-            <p>自由配置 8 个奖项、对应方块与中奖概率，保存后立即生效。</p>
+            <p>自由配置 8 个奖项与中奖概率，40 款方块样式任选，保存后立即生效。</p>
           </div>
           <button class="icon-btn" id="closeSettingsBtn" type="button" aria-label="关闭设置">
             <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
@@ -435,7 +468,7 @@
             <div class="field-group">
               <div class="field-label">
                 <span>方块外观</span>
-                <small>选到已使用的方块时，会自动互换槽位</small>
+                <small>共 40 款样式，可滚动选择、重复使用</small>
               </div>
               <div class="block-picker" id="blockPicker" role="group" aria-label="选择方块外观"></div>
             </div>
@@ -512,6 +545,52 @@
           </div>
         </footer>
       </aside>
+    </div>
+
+    <!-- 抽奖记录弹窗 -->
+    <div class="history-modal" id="historyModal" aria-hidden="true">
+      <div class="history-modal__backdrop" id="historyBackdrop"></div>
+      <section
+        class="history-modal__panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="historyModalTitle"
+        tabindex="-1"
+      >
+        <header class="history-modal__header">
+          <div>
+            <div class="panel-eyebrow">LUCKY ARCHIVE · 战利品档案</div>
+            <h2 id="historyModalTitle">抽奖记录</h2>
+            <p>按时间倒序查看每一次开出的方块与奖励，最多保留最近 500 条。</p>
+          </div>
+          <button class="icon-btn history-modal__close" id="closeHistoryBtn" type="button" aria-label="关闭抽奖记录">
+            <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+              <path d="M2 2h3v2h2v2h2V4h2V2h3v3h-2v2H10v2h2v2h2v3h-3v-2H9V10H7v2H5v2H2v-3h2V9h2V7H4V5H2V2z" fill="currentColor" />
+            </svg>
+          </button>
+        </header>
+
+        <div class="history-modal__summary">
+          <span id="historyModalCount">共 0 条记录</span>
+          <i aria-hidden="true"></i>
+          <span id="historyModalDraws">累计 0 抽</span>
+        </div>
+
+        <div class="history-confirm" id="historyConfirm" role="alert">
+          <span id="historyConfirmText">确定清空全部抽奖记录吗？</span>
+          <div class="history-confirm__actions">
+            <button class="btn btn--text" id="historyConfirmCancel" type="button">取消</button>
+            <button class="btn btn--danger" id="historyConfirmOk" type="button">确认清空</button>
+          </div>
+        </div>
+
+        <div class="history-modal__body" id="historyModalList"></div>
+
+        <footer class="history-modal__footer">
+          <button class="btn btn--text btn--text-danger" id="historyModalClearBtn" type="button">清空全部记录</button>
+          <button class="btn btn--dark" id="historyCloseFooterBtn" type="button">关闭</button>
+        </footer>
+      </section>
     </div>
 
     <div class="fx-layer" aria-hidden="true">
