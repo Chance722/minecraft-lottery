@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#4b9ed8" />
     <meta
       name="description"
-      content="方块扭蛋机：40 款像素方块样式、8 个奖项自由配置，支持混合翻滚、六面拆盒开奖、动态天气与完整抽奖记录的 H5 扭蛋抽奖游戏。"
+      content="方块扭蛋机：40 款像素方块样式、4～16 个奖项自由配置，支持概率空奖兜底、混合翻滚、顶面开盒开奖、动态天气与完整抽奖记录的 H5 扭蛋抽奖游戏。"
     />
     <title>方块扭蛋机 · BLOCK GACHA</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%2364b443' d='M2 1h12v4H2z'/%3E%3Cpath fill='%237a4b2d' d='M2 5h12v10H2z'/%3E%3Cpath fill='%23508f31' d='M3 4h2v2H3zM8 3h3v2H8zM12 4h1v2h-1z'/%3E%3Cpath fill='%2398663f' d='M4 8h3v2H4zM9 11h3v2H9z'/%3E%3Cpath fill='%23623b25' d='M10 7h2v2h-2zM3 12h2v2H3z'/%3E%3C/svg%3E" />
@@ -63,9 +63,9 @@
             class="top-btn top-btn--sound"
             id="soundBtn"
             type="button"
-            aria-label="关闭音效"
+            aria-label="关闭音效与背景音乐"
             aria-pressed="true"
-            title="开关音效"
+            title="开关音效与背景音乐"
           >
             <span class="top-btn__icon" aria-hidden="true">
               <svg class="icon icon--sound-on" viewBox="0 0 20 20" shape-rendering="crispEdges">
@@ -75,7 +75,7 @@
                 <path d="M2 7h3v6H2zM5 5h2v10H5zM7 3h2v14H7zM11 7h2v2h-2zM13 9h2v2h-2zM11 11h2v2h-2zM15 5h2v2h-2zM17 7h1v2h-1zM15 13h2v2h-2zM17 11h1v2h-1z" fill="currentColor" />
               </svg>
             </span>
-            <span class="sound-label">音效 <b id="soundState">开</b></span>
+            <span class="sound-label">声音 <b id="soundState">开</b></span>
           </button>
 
           <button class="top-btn top-btn--settings" id="settingsBtn" type="button" aria-haspopup="dialog">
@@ -88,7 +88,7 @@
               </svg>
             </span>
             <span class="settings-label">奖品设置</span>
-            <span class="count-badge">8</span>
+            <span class="count-badge" id="prizeCountBadge">8</span>
           </button>
         </div>
       </header>
@@ -99,7 +99,7 @@
             <span class="eyebrow__dot"></span>
             <span>今日营业中</span>
             <span class="eyebrow__sep">·</span>
-            <span>100% 有奖</span>
+            <span id="eyebrowChance">100% 有奖</span>
           </div>
 
           <h1 class="hero-title" id="pageTitle">
@@ -111,7 +111,7 @@
           </h1>
 
           <p class="hero-lead">
-            40 款方块样式随心搭配，8 个奖项方块在玻璃舱里混合翻滚。<br />转动旋钮，拆开幸运方块查看今日奖励。
+            40 款方块样式随心搭配，4～16 个奖项方块在玻璃舱里混合翻滚。<br />转动旋钮，拆开幸运方块查看今日奖励。
           </p>
 
           <div class="hero-tags" aria-label="玩法特色">
@@ -171,14 +171,14 @@
                   <span class="bolt bolt--tr" aria-hidden="true"></span>
                   <span class="bolt bolt--bl" aria-hidden="true"></span>
                   <span class="bolt bolt--br" aria-hidden="true"></span>
-                  <div class="chance-tag">100% 有奖</div>
+                  <div class="chance-tag" id="chanceTag">100% 有奖</div>
                 </div>
 
                 <!-- 红色机柜 -->
                 <div class="cabinet">
                   <div class="cabinet__topbar">
                     <span class="rivet" aria-hidden="true"></span>
-                    <span class="cabinet__topbar-text">REDSTONE ARCADE · 8 PRIZES</span>
+                    <span class="cabinet__topbar-text" id="cabinetPrizesText">REDSTONE ARCADE · 8 PRIZES</span>
                     <span class="rivet" aria-hidden="true"></span>
                   </div>
 
@@ -408,6 +408,12 @@
             <span class="paper__fold paper__fold--h" aria-hidden="true"></span>
           </article>
         </div>
+
+        <div class="empty-result" id="emptyResult" aria-hidden="true">
+          <span class="empty-result__mark" aria-hidden="true">空</span>
+          <strong>这次什么都没有</strong>
+          <span>方块的肚子里空空如也，再来试一次吧</span>
+        </div>
       </div>
 
       <div class="reveal__actions" id="revealActions">
@@ -427,7 +433,7 @@
           <div>
             <div class="panel-eyebrow">PRIZE CONFIG · 奖励控制台</div>
             <h2 id="settingsTitle">奖品设置</h2>
-            <p>自由配置 8 个奖项与中奖概率，40 款方块样式任选，保存后立即生效。</p>
+            <p>自由配置 4～16 个奖项与中奖概率；合计低于 100% 时剩余为空奖，高于 100% 时自动按比例折算。40 款方块样式任选，保存后立即生效。</p>
           </div>
           <button class="icon-btn" id="closeSettingsBtn" type="button" aria-label="关闭设置">
             <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
@@ -440,9 +446,22 @@
           <section class="slot-section" aria-label="选择奖项槽位">
             <div class="section-label">
               <span>选择奖项槽位</span>
-              <small id="settingsTotalHint">总权重 100</small>
+              <small id="settingsTotalHint">概率合计 100%</small>
             </div>
-            <div class="slot-tabs" id="slotTabs" role="tablist" aria-label="8 个奖项槽位"></div>
+            <div class="slot-grid">
+              <div class="slot-tabs" id="slotTabs" role="tablist" aria-label="奖项槽位"></div>
+              <button
+                class="slot-add"
+                id="addSlotBtn"
+                type="button"
+                aria-label="添加奖项槽位"
+                title="添加奖项槽位（最多 16 个）"
+              >
+                <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+                  <path d="M6 2h4v4h4v4h-4v4H6v-4H2V6h4V2z" fill="currentColor" />
+                </svg>
+              </button>
+            </div>
           </section>
 
           <section class="edit-card" aria-label="编辑当前奖项">
@@ -508,11 +527,11 @@
             <div class="field-group field-group--weight">
               <div>
                 <div class="field-label">
-                  <span>中奖权重</span>
-                  <small>1 ~ 99，数值越大越容易抽中</small>
+                  <span>中奖概率</span>
+                  <small>1 ~ 99（%），按百分比直接计算</small>
                 </div>
                 <div class="weight-control">
-                  <button class="weight-btn" id="weightMinus" type="button" aria-label="降低权重">−</button>
+                  <button class="weight-btn" id="weightMinus" type="button" aria-label="降低概率">−</button>
                   <input
                     id="prizeWeightInput"
                     type="number"
@@ -521,15 +540,15 @@
                     max="99"
                     step="1"
                     value="18"
-                    aria-label="中奖权重"
+                    aria-label="中奖概率（百分比）"
                   />
-                  <button class="weight-btn" id="weightPlus" type="button" aria-label="提高权重">+</button>
+                  <button class="weight-btn" id="weightPlus" type="button" aria-label="提高概率">+</button>
                 </div>
               </div>
               <div class="weight-summary">
-                <span>占全部权重</span>
+                <span>当前奖项概率</span>
                 <strong id="previewChanceInline">18.0%</strong>
-                <small id="weightHint">系统将按权重随机抽取</small>
+                <small id="weightHint">低于 100% 剩余为空奖，高于 100% 自动折算</small>
               </div>
             </div>
           </section>

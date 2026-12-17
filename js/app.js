@@ -17,6 +17,8 @@
   const CAPSULE_SIZE = 54;
   const SPIN_MS = 2000;
   const CAPSULE_MS = 1550;
+  const MIN_PRIZES = 4;
+  const MAX_PRIZES = 16;
   const REDUCED_MOTION = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const WEATHER_SEQUENCE = [
     { key: 'sunny', label: '晴天', hold: 8500 },
@@ -132,7 +134,10 @@
   }
 
   function chanceOf(prize, list) {
-    return (Math.max(1, Number(prize.weight) || 1) / totalWeight(list)) * 100;
+    const weight = Math.max(1, Number(prize && prize.weight) || 1);
+    const total = Array.isArray(list) && list.length ? totalWeight(list) : 0;
+    if (total > 100) return (weight / total) * 100;
+    return weight;
   }
 
   function formatPercent(chance) {
@@ -150,10 +155,22 @@
     return clone(DEFAULT_PRIZES);
   }
 
+  function prizeFallbackAt(index) {
+    if (DEFAULT_PRIZES[index]) return DEFAULT_PRIZES[index];
+    return {
+      block: ORDER[index % ORDER.length],
+      name: '新奖项',
+      desc: '',
+      weight: 5
+    };
+  }
+
   function normalizePrizes(input, allowFallback) {
-    if (!Array.isArray(input) || input.length !== 8) return buildDefaultPrizes();
+    if (!Array.isArray(input) || input.length < MIN_PRIZES || input.length > MAX_PRIZES) {
+      return buildDefaultPrizes();
+    }
     return input.map(function (item, index) {
-      const fallback = DEFAULT_PRIZES[index];
+      const fallback = prizeFallbackAt(index);
       const block = item && BLOCKS[item.block] ? item.block : fallback.block;
       const rawName = cleanText(item && item.name, 20);
       const name = rawName || (allowFallback ? fallback.name : '');
@@ -197,7 +214,7 @@
           const chance = Number.isFinite(Number(item.chance))
             ? Math.min(100, Math.max(0, Number(item.chance)))
             : 0;
-          const knownLabels = ['传说', '史诗', '稀有', '普通'];
+          const knownLabels = ['传说', '史诗', '稀有', '普通', '空奖'];
           const rarity = knownLabels.indexOf(item.rarity) >= 0 ? item.rarity : rarityFor(chance).label;
           const parsedNo = Number(item.drawNo);
           const drawNo =
@@ -245,6 +262,10 @@
       this.group = null;
       this.noiseBuffer = null;
       this.muted = Boolean(muted);
+      this.musicBus = null;
+      this.musicTimer = 0;
+      this.musicStep = 0;
+      this.musicNextTime = 0;
     }
 
     ensure() {
@@ -292,6 +313,111 @@
         } catch (error) {
           this.master.gain.value = this.muted ? 0 : 0.66;
         }
+      }
+      if (!this.muted) this.startMusic();
+    }
+
+    startMusic() {
+      if (this.musicTimer || this.muted) return;
+      const ctx = this.ensure();
+      if (!ctx || !this.master) return;
+      if (!this.musicBus) {
+        const bus = ctx.createGain();
+        bus.gain.value = 0.72;
+        bus.connect(this.master);
+
+        // Soft echo gives the gentle, open-air atmosphere of a block world.
+        const delay = ctx.createDelay(1.2);
+        delay.delayTime.value = 0.37;
+        const feedback = ctx.createGain();
+        feedback.gain.value = 0.3;
+        const wet = ctx.createGain();
+        wet.gain.value = 0.3;
+        bus.connect(delay);
+        delay.connect(feedback);
+        feedback.connect(delay);
+        delay.connect(wet);
+        wet.connect(this.master);
+        this.musicBus = bus;
+      }
+
+      this.musicStep = 0;
+      this.musicNextTime = ctx.currentTime + 0.35;
+      const self = this;
+      const tick = function () {
+        if (!self.ctx || !self.musicBus) return;
+        while (self.musicNextTime < self.ctx.currentTime + 1.2) {
+          const when = Math.max(0, self.musicNextTime - self.ctx.currentTime);
+          if (!self.muted) self.scheduleMusicStep(when, self.musicStep);
+          self.musicNextTime += 0.44;
+          self.musicStep += 1;
+        }
+      };
+      tick();
+      this.musicTimer = window.setInterval(tick, 350);
+    }
+
+    scheduleMusicStep(when, step) {
+      if (!this.musicBus) return;
+      const melody = [
+        659.25, null, 783.99, null, 587.33, null, 523.25, null,
+        440, null, 523.25, null, 659.25, null, 587.33, null,
+        659.25, null, 587.33, null, 523.25, null, 440, null,
+        392, null, 440, null, 523.25, 587.33, 659.25, null
+      ];
+      const chords = [
+        [130.81, 196, 329.63],
+        [110, 164.81, 261.63],
+        [87.31, 130.81, 220],
+        [98, 146.83, 246.94]
+      ];
+      const chord = chords[Math.floor(step / 16) % chords.length];
+      const offset = step % 16;
+
+      if (offset === 0) {
+        chord.forEach(function (freq, index) {
+          this.tone({
+            freq: freq,
+            type: 'sine',
+            dur: 5.4,
+            gain: 0.018,
+            attack: 0.85,
+            when: when + index * 0.045,
+            dest: this.musicBus
+          });
+        }, this);
+        this.tone({
+          freq: chord[0] / 2,
+          type: 'sine',
+          dur: 3.2,
+          gain: 0.034,
+          attack: 0.24,
+          when: when,
+          dest: this.musicBus
+        });
+      }
+
+      const note = melody[step % melody.length];
+      if (note) {
+        const swing = offset % 4 === 3 ? 0.035 : 0;
+        this.tone({
+          freq: note,
+          type: 'triangle',
+          dur: 1.25,
+          gain: 0.042,
+          attack: 0.018,
+          when: when + swing,
+          dest: this.musicBus
+        });
+        this.tone({
+          freq: note * 2,
+          type: 'sine',
+          dur: 0.85,
+          gain: 0.011,
+          attack: 0.014,
+          when: when + swing,
+          dest: this.musicBus
+        });
       }
     }
 
@@ -656,27 +782,10 @@
       this.tone({ freq: 168, to: 54, type: 'sine', dur: 0.3, gain: 0.2, when: 0.025, dest: group });
       this.noise({ type: 'highpass', freq: 4300, q: 0.6, dur: 0.3, gain: 0.044, when: 0.085, dest: group });
 
-      // Six cardboard-like face flaps peeling open one after another.
-      [0.12, 0.18, 0.24, 0.3, 0.36, 0.42].forEach(function (time, index) {
-        this.tone({
-          freq: 270 + index * 34,
-          to: 176 + index * 14,
-          type: 'square',
-          dur: 0.034,
-          gain: 0.032,
-          when: time,
-          dest: group
-        });
-        this.noise({
-          type: 'bandpass',
-          freq: 1700 + index * 170,
-          q: 1.5,
-          dur: 0.028,
-          gain: 0.024,
-          when: time,
-          dest: group
-        });
-      }, this);
+      // Single top lid swinging open: one latch snap and a short cardboard creak.
+      this.tone({ freq: 276, to: 184, type: 'square', dur: 0.038, gain: 0.034, when: 0.11, dest: group });
+      this.noise({ type: 'bandpass', freq: 1720, q: 1.5, dur: 0.03, gain: 0.026, when: 0.11, dest: group });
+      this.noise({ type: 'bandpass', freq: 760, freqTo: 1420, q: 1.1, dur: 0.16, gain: 0.022, when: 0.15, dest: group });
 
       // Confetti popper crackle.
       [0.08, 0.125, 0.17, 0.215, 0.27].forEach(function (time, index) {
@@ -722,6 +831,16 @@
       }, this);
       this.tone({ freq: 2093, type: 'sine', dur: 0.2, gain: 0.022, when: 0.66, dest: group });
       this.tone({ freq: 2637, type: 'sine', dur: 0.18, gain: 0.016, when: 0.75, dest: group });
+    }
+
+    playEmpty() {
+      const group = this.newGroup();
+      if (!group) return;
+      // A hollow box thump followed by a gentle falling phrase.
+      this.tone({ freq: 156, to: 72, type: 'sine', dur: 0.24, gain: 0.15, when: 0.02, dest: group });
+      this.noise({ type: 'lowpass', freq: 420, q: 0.8, dur: 0.18, gain: 0.055, when: 0.02, dest: group });
+      this.tone({ freq: 392, to: 329.63, type: 'triangle', dur: 0.22, gain: 0.036, when: 0.16, dest: group });
+      this.tone({ freq: 329.63, to: 261.63, type: 'triangle', dur: 0.32, gain: 0.028, when: 0.32, dest: group });
     }
 
     playKeep() {
@@ -1068,6 +1187,10 @@
     els.drawBtn = $('#drawBtn');
     els.drawBtnText = $('#drawBtnText');
     els.resetBtn = $('#resetBtn');
+    els.prizeCountBadge = $('#prizeCountBadge');
+    els.eyebrowChance = $('#eyebrowChance');
+    els.chanceTag = $('#chanceTag');
+    els.cabinetPrizesText = $('#cabinetPrizesText');
     els.historyCount = $('#historyCount');
     els.historyList = $('#historyList');
     els.stageHint = $('#stageHint');
@@ -1098,6 +1221,7 @@
     els.obScene = $('#obScene');
     els.paperPos = $('#paperPos');
     els.paper = $('#paper');
+    els.emptyResult = $('#emptyResult');
     els.ticketNo = $('#ticketNo');
     els.ticketRarity = $('#ticketRarity');
     els.ticketBlockName = $('#ticketBlockName');
@@ -1116,6 +1240,7 @@
     els.saveSettingsBtn = $('#saveSettingsBtn');
     els.defaultsBtn = $('#defaultsBtn');
     els.slotTabs = $('#slotTabs');
+    els.addSlotBtn = $('#addSlotBtn');
     els.settingsTotalHint = $('#settingsTotalHint');
     els.settingsCubePreview = $('#settingsCubePreview');
     els.editCard = $('.edit-card');
@@ -1290,26 +1415,55 @@
   function renderPrizeField() {
     els.prizeField.replaceChildren();
     els.prizeField.classList.remove('is-spinning', 'is-locked');
-    // Each tile crosses the chamber to a different corner so the whole field
-    // mixes together instead of every cube spinning inside its own cell.
-    const mixRoutes = [
-      [[3, 1], [2, 0], [1, 1], [0, 0]],
-      [[0, 1], [3, 0], [2, 1], [3, 1]],
-      [[0, 0], [3, 1], [1, 0], [2, 1]],
-      [[0, 1], [2, 0], [1, 1], [0, 0]],
-      [[3, 0], [1, 1], [2, 0], [3, 1]],
-      [[2, 0], [0, 1], [3, 1], [1, 0]],
-      [[1, 0], [3, 0], [0, 1], [2, 0]],
-      [[0, 0], [1, 1], [3, 0], [0, 1]]
-    ];
-    const cellW = 104;
-    const cellH = 116;
+    const count = app.prizes.length;
+    let cols = 4;
+    let rows = 2;
+    let cubeSize = 75;
+    if (count <= 4) {
+      cols = 2;
+      rows = 2;
+      cubeSize = 72;
+    } else if (count <= 6) {
+      cols = 3;
+      rows = 2;
+      cubeSize = 66;
+    } else if (count <= 8) {
+      cols = 4;
+      rows = 2;
+      cubeSize = 75;
+    } else if (count <= 12) {
+      cols = 4;
+      rows = 3;
+      cubeSize = 54;
+    } else {
+      cols = 4;
+      rows = 4;
+      cubeSize = 42;
+    }
+    const cellW = Math.round(422 / cols);
+    const cellH = Math.round(256 / rows);
+    const totalCells = cols * rows;
+    function gcd(a, b) {
+      if (!b) return a;
+      return gcd(b, a % b);
+    }
+    const strideCandidates = [5, 3, 2, 1];
+    let mixStride = 1;
+    for (let i = 0; i < strideCandidates.length; i++) {
+      if (strideCandidates[i] < totalCells && gcd(strideCandidates[i], totalCells) === 1) {
+        mixStride = strideCandidates[i];
+        break;
+      }
+    }
+    els.prizeField.style.setProperty('--prize-cols', String(cols));
+    els.prizeField.style.setProperty('--prize-rows', String(rows));
+    els.prizeField.style.setProperty('--cube-size', cubeSize + 'px');
 
     app.prizes.forEach(function (prize, index) {
       const block = BLOCKS[prize.block] || BLOCKS.grass;
-      const col = index % 4;
-      const row = Math.floor(index / 4);
-      const route = mixRoutes[index % mixRoutes.length];
+      const startCell = index % totalCells;
+      const col = startCell % cols;
+      const row = Math.floor(startCell / cols);
       const tile = document.createElement('div');
       tile.className = 'prize-tile';
       tile.dataset.index = String(index);
@@ -1324,24 +1478,34 @@
       tile.style.setProperty('--tumble-dur', (0.82 + (index % 3) * 0.14).toFixed(2) + 's');
       tile.style.setProperty('--tumble-delay', (-0.09 * index).toFixed(2) + 's');
       tile.style.setProperty('--tumble-dir', index % 2 === 0 ? 'normal' : 'reverse');
-      route.forEach(function (cell, step) {
-        const dx = (cell[0] - col) * cellW;
-        const dy = (cell[1] - row) * cellH;
+      for (let step = 0; step < 4; step++) {
+        const cellIndex = (startCell + (step + 1) * mixStride + Math.floor(index / cols)) % totalCells;
+        const cellCol = cellIndex % cols;
+        const cellRow = Math.floor(cellIndex / cols);
+        const dx = (cellCol - col) * cellW;
+        const dy = (cellRow - row) * cellH;
         const rot = (step % 2 === 0 ? -1 : 1) * (7 + ((index + step) % 4) * 3);
         tile.style.setProperty('--mx' + (step + 1), dx + 'px');
         tile.style.setProperty('--my' + (step + 1), dy + 'px');
         tile.style.setProperty('--mr' + (step + 1), rot + 'deg');
-      });
+      }
 
       const bob = document.createElement('span');
       bob.className = 'prize-bob';
       const spin = document.createElement('span');
       spin.className = 'prize-spin';
-      spin.appendChild(Blocks.createCube(block.id, '75px'));
+      spin.appendChild(Blocks.createCube(block.id, cubeSize + 'px'));
       bob.appendChild(spin);
       tile.appendChild(bob);
       els.prizeField.appendChild(tile);
     });
+
+    if (els.prizeCountBadge) els.prizeCountBadge.textContent = String(count);
+    if (els.cabinetPrizesText) els.cabinetPrizesText.textContent = 'REDSTONE ARCADE · ' + count + ' PRIZES';
+    const total = totalWeight(app.prizes);
+    const chanceLabel = total < 100 ? '有奖概率 ' + total + '%' : '100% 有奖';
+    if (els.chanceTag) els.chanceTag.textContent = chanceLabel;
+    if (els.eyebrowChance) els.eyebrowChance.textContent = chanceLabel;
   }
 
   function clearTileStates() {
@@ -1393,6 +1557,7 @@
   }
 
   function rarityKeyForLabel(label) {
+    if (label === '空奖') return 'empty';
     if (label === '传说') return 'legend';
     if (label === '史诗') return 'epic';
     if (label === '稀有') return 'rare';
@@ -1616,8 +1781,8 @@
   function updateSoundUI() {
     els.soundBtn.classList.toggle('is-muted', app.muted);
     els.soundBtn.setAttribute('aria-pressed', app.muted ? 'false' : 'true');
-    els.soundBtn.setAttribute('aria-label', app.muted ? '开启音效' : '关闭音效');
-    els.soundBtn.title = app.muted ? '开启音效' : '关闭音效';
+    els.soundBtn.setAttribute('aria-label', app.muted ? '开启音效与背景音乐' : '关闭音效与背景音乐');
+    els.soundBtn.title = app.muted ? '开启音效与背景音乐' : '关闭音效与背景音乐';
     els.soundState.textContent = app.muted ? '关' : '开';
   }
 
@@ -1694,14 +1859,19 @@
    * ====================================================================== */
 
   function weightedPickIndex(list) {
+    if (!Array.isArray(list) || !list.length) return -1;
     const total = totalWeight(list);
-    let cursor = secureRandom() * total;
+    const roll = secureRandom() * 100;
+    // 合计超过 100% 时按总权重比例归一化；低于 100% 时剩余概率落入空奖。
+    let cursor = total > 100 ? (roll / 100) * total : roll;
     for (let i = 0; i < list.length; i++) {
       const weight = Math.max(1, Number(list[i].weight) || 1);
       if (cursor < weight) return i;
       cursor -= weight;
     }
-    return list.length - 1;
+    if (total > 100) return list.length - 1;
+    // 概率合计低于 100% 时，剩下的概率落入“空奖”。
+    return -1;
   }
 
   function clearMachineClasses() {
@@ -1722,9 +1892,10 @@
   }
 
   function resetRevealVisual() {
-    els.reveal.classList.remove('is-visible', 'is-open', 'is-actions');
+    els.reveal.classList.remove('is-visible', 'is-open', 'is-actions', 'is-empty');
     els.reveal.setAttribute('aria-hidden', 'true');
     els.openBlock.classList.remove('is-shaking', 'is-open');
+    if (els.emptyResult) els.emptyResult.setAttribute('aria-hidden', 'true');
     if (els.paper && els.paper.getAnimations) {
       els.paper.getAnimations().forEach(function (animation) {
         if (animation.effect && animation.effect.target === els.paper) {
@@ -1919,17 +2090,28 @@
     return runId === state.runId;
   }
 
-  function commitDraw(prize, index, drawNumber, rarity) {
+  function commitDraw(outcome) {
+    const drawNumber = outcome.drawNumber;
     app.draws = drawNumber;
+    const record = outcome.empty
+      ? {
+          block: outcome.blockId || 'stone',
+          name: '空奖',
+          chance: 0,
+          rarity: '空奖',
+          drawNo: drawNumber,
+          ts: Date.now()
+        }
+      : {
+          block: outcome.prize.block,
+          name: outcome.prize.name,
+          chance: chanceOf(outcome.prize, app.prizes),
+          rarity: outcome.rarity.label,
+          drawNo: drawNumber,
+          ts: Date.now()
+        };
     app.history = [
-      {
-        block: prize.block,
-        name: prize.name,
-        chance: chanceOf(prize, app.prizes),
-        rarity: rarity.label,
-        drawNo: drawNumber,
-        ts: Date.now()
-      }
+      record
     ]
       .concat(app.history)
       .slice(0, MAX_HISTORY);
@@ -1953,26 +2135,41 @@
     state.phase = 'spinning';
 
     const index = weightedPickIndex(app.prizes);
-    const fallbackPrize = DEFAULT_PRIZES[index] || DEFAULT_PRIZES[0];
-    const sourcePrize = app.prizes[index] || fallbackPrize;
-    const blockId = BLOCKS[sourcePrize.block] ? sourcePrize.block : fallbackPrize.block;
-    const prize = {
-      block: blockId,
-      name: sourcePrize.name || fallbackPrize.name,
-      desc: sourcePrize.desc || fallbackPrize.desc || '',
-      weight: sourcePrize.weight
-    };
-    const rarity = rarityFor(chanceOf(prize, app.prizes));
+    const isEmpty = index < 0;
+    const fallbackPrize = isEmpty ? null : prizeFallbackAt(index);
+    const sourcePrize = isEmpty ? null : app.prizes[index] || fallbackPrize;
+    const blockId = isEmpty
+      ? 'stone'
+      : BLOCKS[sourcePrize.block]
+        ? sourcePrize.block
+        : fallbackPrize.block;
+    const prize = isEmpty
+      ? null
+      : {
+          block: blockId,
+          name: sourcePrize.name || fallbackPrize.name,
+          desc: sourcePrize.desc || fallbackPrize.desc || '',
+          weight: sourcePrize.weight
+        };
+    const rarity = isEmpty ? null : rarityFor(chanceOf(prize, app.prizes));
     const drawNumber = app.draws + 1;
-    state.current = { prize: prize, index: index, drawNumber: drawNumber, rarity: rarity, plan: null };
+    state.current = {
+      prize: prize,
+      index: index,
+      drawNumber: drawNumber,
+      rarity: rarity,
+      plan: null,
+      empty: isEmpty,
+      blockId: blockId
+    };
 
-    els.reveal.classList.remove('is-visible', 'is-open', 'is-actions');
+    els.reveal.classList.remove('is-visible', 'is-open', 'is-actions', 'is-empty');
     clearMachineClasses();
     clearTileStates();
     resetCapsuleVisual();
     els.knobWheel.style.transform = 'rotate(0deg)';
     els.machine.classList.remove('is-done');
-    prepareCapsule(prize.block);
+    prepareCapsule(blockId);
 
     setStatus('spinning');
     sound.startSpin(SPIN_MS);
@@ -2005,17 +2202,17 @@
     els.knobWheel.style.transform = 'rotate(1080deg)';
     els.prizeField.classList.add('is-locked');
     Array.prototype.forEach.call(els.prizeField.children, function (tile, tileIndex) {
-      if (tileIndex === index) tile.classList.add('is-chosen');
+      if (!isEmpty && tileIndex === index) tile.classList.add('is-chosen');
       else tile.classList.add('is-dimmed');
     });
 
-    const chosenTile = els.prizeField.children[index];
+    const chosenTile = isEmpty ? null : els.prizeField.children[index];
     if (chosenTile) {
       const tileRect = chosenTile.getBoundingClientRect();
       fx.sparkleRing(
         tileRect.left + tileRect.width / 2,
         tileRect.top + tileRect.height / 2,
-        [BLOCKS[prize.block].accent, '#fff3b5', '#ffd44b'],
+        [BLOCKS[blockId].accent, '#fff3b5', '#ffd44b'],
         22
       );
     }
@@ -2048,8 +2245,9 @@
     // The block is out. Show the reveal stage and open it.
     state.phase = 'revealing';
     setStatus('revealing');
-    commitDraw(prize, index, drawNumber, rarity);
-    await showReveal(runId, prize, index, drawNumber, rarity, plan);
+    const outcome = state.current;
+    commitDraw(outcome);
+    await showReveal(runId, outcome, plan);
   }
 
   function easeOutCubic(t) {
@@ -2060,10 +2258,23 @@
     return a + (b - a) * t;
   }
 
-  async function showReveal(runId, prize, index, drawNumber, rarity, plan) {
-    const block = BLOCKS[prize.block] || BLOCKS.grass;
-    updateTicketContent(prize, drawNumber, rarity);
+  async function showReveal(runId, outcome, plan) {
+    const isEmpty = Boolean(outcome.empty);
+    const prize = outcome.prize;
+    const drawNumber = outcome.drawNumber;
+    const rarity = outcome.rarity;
+    const block = BLOCKS[isEmpty ? outcome.blockId : prize.block] || BLOCKS.stone;
+    if (isEmpty) {
+      els.obScene.dataset.block = block.id;
+      els.paper.style.setProperty('--accent', block.accent);
+      if (els.emptyResult) els.emptyResult.setAttribute('aria-hidden', 'false');
+    } else {
+      if (els.emptyResult) els.emptyResult.setAttribute('aria-hidden', 'true');
+      updateTicketContent(prize, drawNumber, rarity);
+    }
+    if (els.keepBtn) els.keepBtn.textContent = isEmpty ? '收下空箱 · 重置' : '收下纸条 · 重置';
     els.reveal.classList.remove('is-open', 'is-actions');
+    els.reveal.classList.toggle('is-empty', isEmpty);
     els.openBlock.classList.remove('is-open', 'is-shaking');
 
     els.reveal.classList.add('is-visible');
@@ -2087,22 +2298,24 @@
     const actionsTop = els.revealActions.getBoundingClientRect().top - 18;
     const topBound = Math.max(12, vh * 0.022);
     const bottomBound = Math.max(topBound + 260, actionsTop - 12);
-    const paperHeight = els.paperPos.offsetHeight || 360;
+    const resultHeight = (isEmpty ? els.emptyResult.offsetHeight : els.paperPos.offsetHeight) || (isEmpty ? 230 : 360);
 
     let baseSf = 0.96;
     if (vh < 760) baseSf = 0.86;
     if (vh < 650) baseSf = 0.76;
     const baseBlockHeight = 112 * 1.377 * baseSf;
     const range = Math.max(240, bottomBound - topBound);
-    const roomForBlock = Math.max(50, range - paperHeight - 4);
+    const roomForBlock = Math.max(50, range - resultHeight - (isEmpty ? 72 : 4));
     const blockContribution = Math.min(baseBlockHeight * 0.8, roomForBlock);
     const finalBlockHeight = blockContribution / 0.8;
     const finalSf = Math.max(0.34, Math.min(1, finalBlockHeight / (112 * 1.377)));
-    const combinedHeight = paperHeight + finalBlockHeight * 0.8;
+    const combinedHeight = isEmpty ? resultHeight + finalBlockHeight + 70 : resultHeight + finalBlockHeight * 0.8;
     const freeSpace = Math.max(0, range - combinedHeight);
     const paperTop = topBound + freeSpace * 0.55;
-    const paperFinalY = paperTop + paperHeight / 2;
-    const blockFinalY = paperTop + paperHeight - finalBlockHeight * 0.2 + finalBlockHeight / 2;
+    const paperFinalY = paperTop + resultHeight / 2;
+    const blockFinalY = isEmpty
+      ? paperTop + resultHeight + 70 + finalBlockHeight / 2 - 12.6 * finalSf
+      : paperTop + resultHeight - finalBlockHeight * 0.2 + finalBlockHeight / 2;
 
     const restViewport = localToViewport(plan.restX, plan.restY);
     const s0 = Math.min(0.78, Math.max(0.24, (CAPSULE_SIZE * plan.machineScale) / 112));
@@ -2162,108 +2375,150 @@
     els.openBlock.classList.remove('is-shaking');
     void els.openBlock.offsetWidth;
 
-    // Split all six faces open one by one, then let the celebration build.
+    // Swing open only the top lid, then let the celebration build.
     els.openBlock.classList.add('is-open');
     els.reveal.classList.add('is-open');
-    sound.playOpen();
     const burstX = vw / 2;
     const burstY = blockFinalY - 8;
-    fx.confettiBurst(burstX, burstY, { count: 56 });
-    fx.sparkleRing(burstX, burstY, [block.accent, '#fff3b5', '#ffd44b', '#fff8de'], 22);
-    if (!REDUCED_MOTION) {
-      window.setTimeout(function () {
-        if (runId === state.runId) {
-          fx.sparkleRing(burstX, burstY, [block.accent, '#fff3b5', '#ffd44b'], 18);
-        }
-      }, 190);
-      window.setTimeout(function () {
-        if (runId === state.runId) {
-          fx.confettiBurst(burstX, burstY, { count: 76 });
-          fx.sparkleRing(burstX, burstY, [block.accent, '#fff3b5', '#ffd44b', '#fff8de'], 24);
-        }
-      }, 380);
+    if (isEmpty) {
+      sound.playEmpty();
+      fx.sparkleRing(burstX, burstY, ['#cbd5e1', '#94a3b8', '#e2e8f0'], 10);
+    } else {
+      sound.playOpen();
+      fx.confettiBurst(burstX, burstY, { count: 56 });
+      fx.sparkleRing(burstX, burstY, [block.accent, '#fff3b5', '#ffd44b', '#fff8de'], 22);
+      if (!REDUCED_MOTION) {
+        window.setTimeout(function () {
+          if (runId === state.runId) {
+            fx.sparkleRing(burstX, burstY, [block.accent, '#fff3b5', '#ffd44b'], 18);
+          }
+        }, 190);
+        window.setTimeout(function () {
+          if (runId === state.runId) {
+            fx.confettiBurst(burstX, burstY, { count: 76 });
+            fx.sparkleRing(burstX, burstY, [block.accent, '#fff3b5', '#ffd44b', '#fff8de'], 24);
+          }
+        }, 380);
+      }
     }
 
-    // Let the six faces peel open one by one before the note rises out.
+    // Let the top lid finish swinging open before the note rises out.
     await wait(REDUCED_MOTION ? 90 : 720);
     if (runId !== state.runId) return;
 
     // The lucky note rises out of the opened block and unfolds.
     const paperDy0 = blockFinalY - vh / 2;
     const paperDy1 = paperFinalY - vh / 2;
-    const paperFrames = [
-      {
-        offset: 0,
-        opacity: 0,
-        transform: 'translate(-50%, -50%) translate(0px, ' + paperDy0.toFixed(2) + 'px) scale(.14) rotate(-11deg)',
-        easing: 'cubic-bezier(.2,.7,.35,1)'
-      },
-      {
-        offset: 0.12,
-        opacity: 1,
-        transform: 'translate(-50%, -50%) translate(0px, ' + (paperDy0 - 6).toFixed(2) + 'px) scale(.17) rotate(-5deg)',
-        easing: 'cubic-bezier(.22,.72,.3,1)'
-      },
-      {
-        offset: 0.56,
-        opacity: 1,
-        transform: 'translate(-50%, -50%) translate(0px, ' + (paperDy1 + 12).toFixed(2) + 'px) scale(.88) rotate(3deg)',
-        easing: 'cubic-bezier(.2,.8,.3,1)'
-      },
-      {
-        offset: 0.77,
-        opacity: 1,
-        transform: 'translate(-50%, -50%) translate(0px, ' + (paperDy1 - 4).toFixed(2) + 'px) scale(1.035) rotate(-1.2deg)',
-        easing: 'cubic-bezier(.3,.7,.35,1)'
-      },
-      {
-        offset: 1,
-        opacity: 1,
-        transform: 'translate(-50%, -50%) translate(0px, ' + paperDy1.toFixed(2) + 'px) scale(1) rotate(0deg)'
+    if (isEmpty) {
+      if (els.emptyResult && els.emptyResult.animate) {
+        const emptyFrames = [
+          {
+            offset: 0,
+            opacity: 0,
+            transform: 'translate(-50%, -50%) translate(0px, ' + paperDy0.toFixed(2) + 'px) scale(.24) rotate(-5deg)',
+            easing: 'cubic-bezier(.2,.7,.35,1)'
+          },
+          {
+            offset: 0.2,
+            opacity: 1,
+            transform: 'translate(-50%, -50%) translate(0px, ' + (paperDy0 - 8).toFixed(2) + 'px) scale(.42) rotate(2deg)',
+            easing: 'cubic-bezier(.22,.72,.3,1)'
+          },
+          {
+            offset: 0.72,
+            opacity: 1,
+            transform: 'translate(-50%, -50%) translate(0px, ' + (paperDy1 - 24).toFixed(2) + 'px) scale(1.04) rotate(-1.2deg)',
+            easing: 'cubic-bezier(.3,.7,.35,1)'
+          },
+          {
+            offset: 1,
+            opacity: 1,
+            transform: 'translate(-50%, -50%) translate(0px, ' + (paperDy1 - 48).toFixed(2) + 'px) scale(1) rotate(0deg)'
+          }
+        ];
+        trackAnimation(
+          els.emptyResult.animate(emptyFrames, {
+            duration: REDUCED_MOTION ? 240 : 620,
+            fill: 'both',
+            easing: 'linear'
+          })
+        );
       }
-    ];
-    const paperAnim = trackAnimation(
-      els.paperPos.animate(paperFrames, { duration: REDUCED_MOTION ? 240 : 780, fill: 'both', easing: 'linear' })
-    );
-    void paperAnim;
-
-    const unfoldFrames = [
-      {
-        offset: 0,
-        clipPath: 'inset(44% 42% 44% 42%)',
-        transform: 'perspective(700px) rotateX(56deg) scaleY(.84)',
-        easing: 'cubic-bezier(.2,.7,.35,1)'
-      },
-      {
-        offset: 0.32,
-        clipPath: 'inset(43% 41% 43% 41%)',
-        transform: 'perspective(700px) rotateX(46deg) scaleY(.86)',
-        easing: 'cubic-bezier(.2,.72,.3,1)'
-      },
-      {
-        offset: 0.72,
-        clipPath: 'inset(8% 9% 8% 9%)',
-        transform: 'perspective(700px) rotateX(8deg) scaleY(1)',
-        easing: 'ease-out'
-      },
-      {
-        offset: 1,
-        clipPath: 'inset(0% 0% 0% 0%)',
-        transform: 'perspective(700px) rotateX(0deg) scaleY(1)'
-      }
-    ];
-    if (els.paper.animate) {
-      trackAnimation(
-        els.paper.animate(unfoldFrames, {
-          duration: REDUCED_MOTION ? 200 : 640,
-          delay: REDUCED_MOTION ? 0 : 85,
-          fill: 'both',
-          easing: 'linear'
-        })
+    } else {
+      const paperFrames = [
+        {
+          offset: 0,
+          opacity: 0,
+          transform: 'translate(-50%, -50%) translate(0px, ' + paperDy0.toFixed(2) + 'px) scale(.14) rotate(-11deg)',
+          easing: 'cubic-bezier(.2,.7,.35,1)'
+        },
+        {
+          offset: 0.12,
+          opacity: 1,
+          transform: 'translate(-50%, -50%) translate(0px, ' + (paperDy0 - 6).toFixed(2) + 'px) scale(.17) rotate(-5deg)',
+          easing: 'cubic-bezier(.22,.72,.3,1)'
+        },
+        {
+          offset: 0.56,
+          opacity: 1,
+          transform: 'translate(-50%, -50%) translate(0px, ' + (paperDy1 + 12).toFixed(2) + 'px) scale(.88) rotate(3deg)',
+          easing: 'cubic-bezier(.2,.8,.3,1)'
+        },
+        {
+          offset: 0.77,
+          opacity: 1,
+          transform: 'translate(-50%, -50%) translate(0px, ' + (paperDy1 - 4).toFixed(2) + 'px) scale(1.035) rotate(-1.2deg)',
+          easing: 'cubic-bezier(.3,.7,.35,1)'
+        },
+        {
+          offset: 1,
+          opacity: 1,
+          transform: 'translate(-50%, -50%) translate(0px, ' + paperDy1.toFixed(2) + 'px) scale(1) rotate(0deg)'
+        }
+      ];
+      const paperAnim = trackAnimation(
+        els.paperPos.animate(paperFrames, { duration: REDUCED_MOTION ? 240 : 780, fill: 'both', easing: 'linear' })
       );
+      void paperAnim;
+
+      const unfoldFrames = [
+        {
+          offset: 0,
+          clipPath: 'inset(44% 42% 44% 42%)',
+          transform: 'perspective(700px) rotateX(56deg) scaleY(.84)',
+          easing: 'cubic-bezier(.2,.7,.35,1)'
+        },
+        {
+          offset: 0.32,
+          clipPath: 'inset(43% 41% 43% 41%)',
+          transform: 'perspective(700px) rotateX(46deg) scaleY(.86)',
+          easing: 'cubic-bezier(.2,.72,.3,1)'
+        },
+        {
+          offset: 0.72,
+          clipPath: 'inset(8% 9% 8% 9%)',
+          transform: 'perspective(700px) rotateX(8deg) scaleY(1)',
+          easing: 'ease-out'
+        },
+        {
+          offset: 1,
+          clipPath: 'inset(0% 0% 0% 0%)',
+          transform: 'perspective(700px) rotateX(0deg) scaleY(1)'
+        }
+      ];
+      if (els.paper.animate) {
+        trackAnimation(
+          els.paper.animate(unfoldFrames, {
+            duration: REDUCED_MOTION ? 200 : 640,
+            delay: REDUCED_MOTION ? 0 : 85,
+            fill: 'both',
+            easing: 'linear'
+          })
+        );
+      }
     }
 
-    await wait(REDUCED_MOTION ? 160 : 640);
+    await wait(isEmpty ? (REDUCED_MOTION ? 160 : 560) : (REDUCED_MOTION ? 160 : 640));
     if (runId !== state.runId) return;
     els.reveal.classList.add('is-actions');
     state.phase = 'revealing';
@@ -2276,13 +2531,9 @@
       }, 160);
     }
     announce(
-      '恭喜抽中：' +
-        prize.name +
-        '，来自' +
-        block.name +
-        '，稀有度' +
-        rarity.label +
-        '。'
+      isEmpty
+        ? '这次没有抽中奖项，方块的肚子里空空如也。'
+        : '恭喜抽中：' + prize.name + '，来自' + block.name + '，稀有度' + rarity.label + '。'
     );
   }
 
@@ -2313,12 +2564,17 @@
   }
 
   function refreshAllTabLabels() {
-    for (let i = 0; i < 8; i++) updateTabLabel(i);
+    if (!state.settingsDraft) return;
+    for (let i = 0; i < state.settingsDraft.length; i++) updateTabLabel(i);
   }
 
   function renderSlotTabs() {
     els.slotTabs.replaceChildren();
+    const canRemove = state.settingsDraft.length > MIN_PRIZES;
     state.settingsDraft.forEach(function (prize, index) {
+      const item = document.createElement('div');
+      item.className = 'slot-item';
+      item.setAttribute('role', 'presentation');
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'slot-tab' + (index === state.activeSettingsSlot ? ' is-active' : '');
@@ -2344,9 +2600,85 @@
         selectSlot(index, true);
       });
       btn.addEventListener('keydown', handleSlotTabKeys);
-      els.slotTabs.appendChild(btn);
+      item.appendChild(btn);
+      if (canRemove) {
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'slot-remove';
+        remove.dataset.removeSlot = String(index);
+        remove.setAttribute('aria-label', '删除第 ' + (index + 1) + ' 个奖项槽位');
+        remove.title = '删除槽位';
+        const cross = document.createElement('span');
+        cross.setAttribute('aria-hidden', 'true');
+        cross.textContent = '×';
+        remove.appendChild(cross);
+        remove.addEventListener('click', function (event) {
+          event.stopPropagation();
+          removePrizeSlot(index);
+        });
+        item.appendChild(remove);
+      }
+      els.slotTabs.appendChild(item);
       updateTabLabel(index);
     });
+    if (els.addSlotBtn) {
+      const full = state.settingsDraft.length >= MAX_PRIZES;
+      els.addSlotBtn.disabled = full;
+      els.addSlotBtn.setAttribute('aria-label', full ? '已达到 16 个奖项上限' : '添加奖项槽位');
+      els.addSlotBtn.title = full ? '已达到 16 个奖项上限' : '添加奖项槽位（最多 16 个）';
+    }
+  }
+
+  function addPrizeSlot() {
+    if (!state.settingsDraft || state.settingsDraft.length >= MAX_PRIZES) return;
+    const draft = state.settingsDraft;
+    const used = {};
+    draft.forEach(function (prize) {
+      used[prize.block] = true;
+    });
+    const blockId =
+      ORDER.find(function (id) {
+        return !used[id];
+      }) || ORDER[draft.length % ORDER.length];
+    const remaining = 100 - totalWeight(draft);
+    const newWeight = remaining >= 1 && remaining < 5 ? remaining : 5;
+    draft.push({ block: blockId, name: '新奖项', desc: '', weight: newWeight });
+
+    state.activeSettingsSlot = draft.length - 1;
+    sound.tab();
+    hideNameError();
+    renderSlotTabs();
+    renderBlockPicker();
+    fillEditorFields();
+    refreshPreviewCube(true);
+    updateProbabilityUI();
+    const tab = activeSlotTab();
+    if (tab) {
+      tab.focus({ preventScroll: true });
+      tab.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function removePrizeSlot(index) {
+    if (!state.settingsDraft || state.settingsDraft.length <= MIN_PRIZES) return;
+    state.settingsDraft.splice(index, 1);
+    if (state.activeSettingsSlot >= state.settingsDraft.length) {
+      state.activeSettingsSlot = state.settingsDraft.length - 1;
+    } else if (state.activeSettingsSlot > index) {
+      state.activeSettingsSlot -= 1;
+    }
+    sound.tab();
+    hideNameError();
+    renderSlotTabs();
+    renderBlockPicker();
+    fillEditorFields();
+    refreshPreviewCube(false);
+    updateProbabilityUI();
+    const tab = activeSlotTab();
+    if (tab) {
+      tab.focus({ preventScroll: true });
+      tab.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function handleSlotTabKeys(event) {
@@ -2355,13 +2687,15 @@
     }
     event.preventDefault();
     const offset = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
-    const next = (state.activeSettingsSlot + offset + 8) % 8;
+    const count = state.settingsDraft ? state.settingsDraft.length : 0;
+    if (!count) return;
+    const next = (state.activeSettingsSlot + offset + count) % count;
     selectSlot(next, true);
   }
 
   function selectSlot(index, focusTab) {
     if (!state.settingsDraft) return;
-    const next = Math.max(0, Math.min(7, index));
+    const next = Math.max(0, Math.min(state.settingsDraft.length - 1, index));
     if (next === state.activeSettingsSlot && els.slotTabs.children.length) {
       if (focusTab) {
         const tab = activeSlotTab();
@@ -2501,8 +2835,21 @@
     els.previewChanceInline.textContent = formatPercent(chance);
     els.previewRarity.textContent = rarity.label;
     els.previewRarity.className = 'rarity rarity--' + rarity.key;
-    els.settingsTotalHint.textContent = '总权重 ' + total + ' · 共 8 个奖项';
-    els.weightHint.textContent = '中奖概率 = 本项权重 ÷ 总权重';
+    if (total > 100) {
+      els.settingsTotalHint.textContent = '总权重 ' + total + ' · 按比例折算为 100%';
+      els.weightHint.textContent = '合计超过 100%，抽取时自动按比例折算，每次都会中奖';
+    } else if (total < 100) {
+      els.settingsTotalHint.textContent = '总概率 ' + total + '% · ' + draft.length + ' 个奖项';
+      els.weightHint.textContent = '剩余 ' + (100 - total) + '% 为空奖，会触发空箱样式';
+    } else {
+      els.settingsTotalHint.textContent = '总概率 100% · ' + draft.length + ' 个奖项';
+      els.weightHint.textContent = '概率合计 100%，每次都会抽中奖项';
+    }
+    els.settingsTotalHint.classList.remove('is-over');
+    els.weightHint.classList.toggle('is-warning', total > 0 && total < 100);
+    els.weightHint.classList.toggle('is-normalized', total > 100);
+    els.weightHint.classList.remove('is-over');
+    els.saveSettingsBtn.disabled = false;
     refreshAllTabLabels();
   }
 
@@ -2533,7 +2880,7 @@
     state.settingsDraft = app.prizes.map(function (prize) {
       return { block: prize.block, name: prize.name, desc: prize.desc, weight: prize.weight };
     });
-    state.activeSettingsSlot = Math.max(0, Math.min(7, state.activeSettingsSlot));
+    state.activeSettingsSlot = Math.max(0, Math.min(state.settingsDraft.length - 1, state.activeSettingsSlot));
     state.settingsReturnFocus = document.activeElement;
     state.settingsOpen = true;
     hideNameError();
@@ -2587,6 +2934,11 @@
 
   function saveSettings() {
     if (!state.settingsOpen || !state.settingsDraft || settingsSubmitting) return;
+    if (state.settingsDraft.length < MIN_PRIZES || state.settingsDraft.length > MAX_PRIZES) {
+      showToast('奖项数量需要在 ' + MIN_PRIZES + '～' + MAX_PRIZES + ' 个之间', { error: true, duration: 2200 });
+      sound.error();
+      return;
+    }
     const errorIndex = validateDraftAndGetErrorIndex();
     if (errorIndex >= 0) {
       selectSlot(errorIndex, false);
@@ -2597,10 +2949,9 @@
       sound.error();
       return;
     }
-
     settingsSubmitting = true;
     const normalized = state.settingsDraft.map(function (prize, index) {
-      const fallback = DEFAULT_PRIZES[index];
+      const fallback = prizeFallbackAt(index);
       return {
         block: prize.block,
         name: cleanText(prize.name, 20),
@@ -2615,8 +2966,9 @@
     clearTileStates();
     setStatus('idle');
     sound.saveSound();
-    showToast('奖品设置已保存，8 个奖项立刻生效');
-    announce('奖品设置已保存，8 个奖项立刻生效。');
+    const savedMessage = '奖品设置已保存，' + app.prizes.length + ' 个奖项立刻生效';
+    showToast(savedMessage);
+    announce(savedMessage + '。');
     window.setTimeout(function () {
       settingsSubmitting = false;
     }, 250);
@@ -2705,7 +3057,9 @@
     }
     saveState();
     updateSoundUI();
-    showToast(app.muted ? '音效已关闭，点击右上角可以重新开启' : '音效已开启，扭动旋钮试试看吧', { duration: 1600 });
+    showToast(app.muted ? '音效与背景音乐已关闭，点击右上角可以重新开启' : '声音已开启，背景音乐和音效都回来了', {
+      duration: 1800
+    });
   }
 
   /* ========================================================================
@@ -2800,11 +3154,12 @@
 
   function handleKeepClick() {
     if (state.phase !== 'revealing') return;
+    const wasEmpty = Boolean(state.current && state.current.empty);
     sound.playKeep();
     resetGame({
       stopSound: false,
-      toastText: '纸条已收好，扭蛋机恢复初始界面',
-      announce: '纸条已收好，扭蛋机恢复初始界面。',
+      toastText: wasEmpty ? '空箱已合上，扭蛋机恢复初始界面' : '纸条已收好，扭蛋机恢复初始界面',
+      announce: wasEmpty ? '空箱已合上，扭蛋机恢复初始界面。' : '纸条已收好，扭蛋机恢复初始界面。',
       focus: true
     });
   }
@@ -2871,6 +3226,7 @@
     });
     els.saveSettingsBtn.addEventListener('click', saveSettings);
     els.defaultsBtn.addEventListener('click', restoreDefaultDraft);
+    els.addSlotBtn.addEventListener('click', addPrizeSlot);
 
     els.prizeNameInput.addEventListener('input', onNameInput);
     els.prizeDescInput.addEventListener('input', onDescInput);
@@ -2945,6 +3301,13 @@
         }, 0);
       }
     });
+
+    const unlockAudio = function () {
+      sound.ensure();
+      sound.startMusic();
+    };
+    window.addEventListener('pointerdown', unlockAudio, { once: true });
+    window.addEventListener('keydown', unlockAudio, { once: true });
   }
 
   /* ========================================================================
