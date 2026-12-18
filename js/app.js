@@ -127,6 +127,77 @@
     return Math.random();
   }
 
+  function canVibrate() {
+    return typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+  }
+
+  function vibratePulse(pattern) {
+    if (!canVibrate()) return;
+    try {
+      navigator.vibrate(pattern);
+    } catch (error) {
+      // Vibration is optional and may be blocked by the browser.
+    }
+  }
+
+  function stopHaptics() {
+    if (hapticTimer) {
+      window.clearTimeout(hapticTimer);
+      hapticTimer = 0;
+    }
+    vibratePulse(0);
+  }
+
+  function startSpinHaptics(duration) {
+    stopHaptics();
+    if (!canVibrate()) return;
+    const pulse = 22;
+    const gap = 55;
+    const total = Math.max(pulse, duration);
+    let elapsed = 0;
+    const tick = function () {
+      vibratePulse(pulse);
+      elapsed += pulse + gap;
+      if (elapsed >= total) {
+        hapticTimer = 0;
+        return;
+      }
+      hapticTimer = window.setTimeout(tick, pulse + gap);
+    };
+    tick();
+  }
+
+  function lockRevealScroll() {
+    if (revealScrollLocked) return;
+    revealScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    revealScrollLocked = true;
+    document.documentElement.classList.add('has-reveal');
+    document.body.classList.add('has-reveal');
+    document.body.style.position = 'fixed';
+    document.body.style.top = '-' + revealScrollY + 'px';
+    document.body.style.left = '0';
+    document.body.style.right = '0';
+    document.body.style.width = '100%';
+  }
+
+  function unlockRevealScroll() {
+    if (!revealScrollLocked) {
+      document.documentElement.classList.remove('has-reveal');
+      document.body.classList.remove('has-reveal');
+      return;
+    }
+    const scrollY = revealScrollY;
+    revealScrollLocked = false;
+    document.documentElement.classList.remove('has-reveal');
+    document.body.classList.remove('has-reveal');
+    document.body.style.position = '';
+    document.body.style.top = '';
+    document.body.style.left = '';
+    document.body.style.right = '';
+    document.body.style.width = '';
+    window.scrollTo(0, scrollY);
+  }
+
   function totalWeight(list) {
     return list.reduce(function (sum, item) {
       return sum + Math.max(1, Number(item.weight) || 1);
@@ -1142,6 +1213,9 @@
   let historyConfirmTimer = 0;
   let weatherTimer = 0;
   let weatherIndex = 0;
+  let hapticTimer = 0;
+  let revealScrollY = 0;
+  let revealScrollLocked = false;
 
   const state = {
     phase: 'idle', // idle | spinning | ejecting | revealing
@@ -1907,7 +1981,7 @@
         }
       });
     }
-    document.body.classList.remove('has-reveal');
+    unlockRevealScroll();
     if (els.page) {
       els.page.inert = false;
       els.page.removeAttribute('aria-hidden');
@@ -1919,6 +1993,7 @@
     state.runId += 1;
     state.phase = 'idle';
     state.current = null;
+    stopHaptics();
     cancelAllAnimations();
     resetCapsuleVisual();
     resetRevealVisual();
@@ -2016,6 +2091,7 @@
   }
 
   function triggerCapsuleImpact(event) {
+    vibratePulse(Math.round(10 + event.power * 16));
     els.machine.classList.remove('is-bump');
     // Restart the CSS bump animation.
     void els.machine.offsetWidth;
@@ -2173,6 +2249,7 @@
 
     setStatus('spinning');
     sound.startSpin(SPIN_MS);
+    startSpinHaptics(REDUCED_MOTION ? 480 : SPIN_MS);
     els.machine.classList.add('is-spinning');
     els.prizeField.classList.add('is-spinning');
     els.knobBtn.classList.add('is-turning');
@@ -2194,6 +2271,7 @@
 
     await wait(REDUCED_MOTION ? 480 : SPIN_MS);
     if (runId !== state.runId) return;
+    stopHaptics();
 
     // Lock the chosen block and dim the others.
     els.prizeField.classList.remove('is-spinning');
@@ -2280,7 +2358,7 @@
     els.reveal.classList.add('is-visible');
     els.reveal.setAttribute('aria-hidden', 'false');
     els.reveal.classList.remove('is-actions');
-    document.body.classList.add('has-reveal');
+    lockRevealScroll();
     els.page.inert = true;
     els.page.setAttribute('aria-hidden', 'true');
     fx.clear();
@@ -3191,7 +3269,30 @@
     }
   }
 
+  function setupZoomGuard() {
+    const isTouchDevice =
+      'ontouchstart' in window || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+    const blockMultiTouch = function (event) {
+      if (event.touches && event.touches.length > 1) {
+        event.preventDefault();
+      }
+    };
+    document.addEventListener('touchstart', blockMultiTouch, { passive: false });
+    document.addEventListener('touchmove', blockMultiTouch, { passive: false });
+    if (!isTouchDevice) return;
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (type) {
+      document.addEventListener(
+        type,
+        function (event) {
+          event.preventDefault();
+        },
+        { passive: false }
+      );
+    });
+  }
+
   function bindEvents() {
+    setupZoomGuard();
     els.drawBtn.addEventListener('click', handleDrawRequest);
     els.knobBtn.addEventListener('click', handleDrawRequest);
     els.resetBtn.addEventListener('click', handleResetClick);
